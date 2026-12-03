@@ -1190,7 +1190,7 @@ docker compose -f C:\Packing\StoreCheckingApi\docker-compose.yml up -d --no-deps
 | `Ai__Url` | **rỗng** | trống = tắt hẳn, API chạy y như trước |
 | `Ai__Model` | `qwen3.5:4b-q4_K_M` | ⚠️ phải chỉ định, xem dưới |
 | `Ai__Think` | `false` | bật thì đúng hơn nhưng 295s cho ba câu |
-| `Ai__DeadlineMs` | `45000` | hết giờ thì trả phần đã chấm |
+| `Ai__DeadlineMs` | `60000` | hết giờ thì trả phần đã chấm — xem số đo dưới |
 | `Ai__CallTimeoutMs` | `120000` | lần gọi đầu còn phải nạp model |
 | `Ai__MaxItems` | `12` | cùng con số với hàm Gemini |
 
@@ -1209,6 +1209,16 @@ phút. Model tại máy không có hạn mức đó nên lý do gộp biến m�
   theo nó, vì AI đảo hay bỏ sót một phần tử là nhận xét dán nhầm câu — mà dán nhầm thì nhìn
   vẫn như chạy tốt. Ở đây `index` do **vòng lặp ở máy chủ** giữ, model không bao giờ chạm
   vào. Có test.
+
+### ⚠️ `Ai__DeadlineMs` = 60s, chọn theo số đo
+
+Đo thật một mẻ đầy 12 câu (`Ai__MaxItems`): **49,7 giây**, tức **4.142 ms/câu**. Để 45 giây
+— con số `api/_gemini.js` dùng — thì một bài đủ 12 câu **luôn** về thiếu một câu, và người
+học phải bấm chấm lần hai cho đúng một câu đó.
+
+Và nó phải **nhỏ hơn** hạn chờ của client (90s, `LocalAiService.GRADE_TIMEOUT_MS`): ngược
+lại là trình duyệt bỏ cuộc trước khi máy chủ kịp trả về phần đã chấm được. 60 so với 90 còn
+chừa 30 giây cho lời gọi cuối đang dở.
 
 ### Ba chốt của `DrillGradeService`
 

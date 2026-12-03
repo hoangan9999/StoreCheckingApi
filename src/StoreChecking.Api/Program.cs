@@ -114,7 +114,7 @@ var ai = new StoreChecking.Infrastructure.Ai.AiOptions
     Url = builder.Configuration["Ai:Url"] ?? "",
     Model = builder.Configuration["Ai:Model"] ?? "qwen3.5:4b-q4_K_M",
     Think = builder.Configuration.GetValue("Ai:Think", false),
-    DeadlineMs = builder.Configuration.GetValue("Ai:DeadlineMs", 45_000),
+    DeadlineMs = builder.Configuration.GetValue("Ai:DeadlineMs", 60_000),
     CallTimeoutMs = builder.Configuration.GetValue("Ai:CallTimeoutMs", 120_000),
     MaxItems = builder.Configuration.GetValue("Ai:MaxItems", 12),
 };

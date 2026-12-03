@@ -47,9 +47,19 @@ public sealed class AiOptions
 
     /// <summary>
     /// Hết giờ cho CẢ MẺ. Quá hạn thì trả về phần đã chấm kèm cờ báo còn sót, không hỏng cả mẻ.
-    /// <para>45 giây, cùng con số mà <c>api/_gemini.js</c> đang dùng.</para>
+    ///
+    /// <para>⚠️ <b>60 giây, chọn theo số đo chứ không phải lấy tròn.</b> Đo thật một mẻ đầy
+    /// 12 câu (<see cref="MaxItems"/>): <b>49,7 giây</b>, tức 4.142 ms/câu. Để 45 giây —
+    /// con số mà <c>api/_gemini.js</c> dùng — thì một bài đủ 12 câu <b>luôn</b> về thiếu
+    /// một câu, và người học phải bấm chấm lần hai cho đúng một câu.</para>
+    ///
+    /// <para>⚠️ Và nó phải NHỎ HƠN hạn chờ của client (90 giây, xem
+    /// <c>LocalAiService.GRADE_TIMEOUT_MS</c>). Ngược lại là trình duyệt bỏ cuộc trước khi
+    /// máy chủ kịp trả về phần đã chấm được — phần làm được một nửa không bao giờ hiện ra,
+    /// trong khi máy chủ vẫn chạy nốt cho không ai xem. 60 so với 90 còn chừa 30 giây cho
+    /// lời gọi cuối đang dở.</para>
     /// </summary>
-    public int DeadlineMs { get; init; } = 45_000;
+    public int DeadlineMs { get; init; } = 60_000;
 
     /// <summary>Hết giờ cho MỘT câu. Lần gọi đầu còn phải nạp model vào bộ nhớ nên để rộng.</summary>
     public int CallTimeoutMs { get; init; } = 120_000;
