@@ -94,3 +94,29 @@ public interface IEnglishTopicRepository
     void AddLines(IEnumerable<EnglishLessonLine> rows);
     void RemoveLines(IEnumerable<EnglishLessonLine> rows);
 }
+
+/// <summary>
+/// Corrections kept from the typing drill.
+/// <para>Append-only. Nothing looks a row up in order to replace it: re-saving the same
+/// sentence after a second try is a new row on purpose, because seeing the earlier wrong
+/// version beside the fixed one is the point.</para>
+/// </summary>
+public interface IEnglishAttemptRepository
+{
+    /// <summary>
+    /// One page of corrections, newest first, with the total under the same filter so the
+    /// client can render paging without a second guess at it.
+    /// </summary>
+    /// <param name="query">Looks in the prompt, the typed answer and the note.</param>
+    /// <param name="topicId">Only one lesson's corrections, when given.</param>
+    /// <param name="wrongOnly">Drop the ones the AI accepted — what is left is the revision list.</param>
+    Task<(int Total, IReadOnlyList<EnglishAttempt> Items)> SearchAsync(
+        string? query, Guid? topicId, bool wrongOnly, int skip, int take,
+        CancellationToken ct = default);
+
+    Task<EnglishAttempt?> FindAsync(Guid id, CancellationToken ct = default);
+
+    void Add(EnglishAttempt row);
+    void AddRange(IEnumerable<EnglishAttempt> rows);
+    void Remove(EnglishAttempt row);
+}

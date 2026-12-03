@@ -145,4 +145,33 @@ public sealed class EnglishController(EnglishService english) : ControllerBase
     [HttpDelete("categories/{id:guid}")]
     public async Task<IActionResult> DeleteCategory(Guid id, CancellationToken ct) =>
         await english.DeleteCategoryAsync(id, ct) ? NoContent() : NotFound();
+
+    // ---------- Kết quả sửa sai của phần luyện gõ ----------
+
+    /// <summary>Các câu đã chấm, mới nhất trước.</summary>
+    /// <remarks>
+    /// `q` tìm trong đề tiếng Việt, câu đã gõ và lời nhận xét — người học dò lại thường
+    /// nhớ cái nhận xét chứ không nhớ câu tiếng Anh. `wrongOnly=true` bỏ những câu AI đã
+    /// nhận là đúng, và đó mới là danh sách ôn tập thật.
+    /// </remarks>
+    [HttpGet("attempts")]
+    public async Task<IActionResult> ListAttempts(
+        int? limit, int? offset, string? q, Guid? topicId, bool? wrongOnly, CancellationToken ct) =>
+        Ok(await english.ListAttemptsAsync(limit, offset, q, topicId, wrongOnly ?? false, ct));
+
+    /// <summary>Lưu kết quả chấm của cả một lượt luyện gõ.</summary>
+    /// <remarks>
+    /// Nhận DANH SÁCH và ghi trong một transaction: một lần bấm chấm là cả bài, mà đường
+    /// tới laptop thì hay chập (xem ghi chú Tailscale trong CLAUDE.md của app) — gửi từng
+    /// câu một là cách để nửa buổi học được lưu.
+    /// </remarks>
+    [HttpPost("attempts")]
+    public async Task<IActionResult> SaveAttempts(
+        [FromBody] SaveAttemptsRequest body, CancellationToken ct) =>
+        Ok(await english.SaveAttemptsAsync(body, ct));
+
+    /// <summary>Xoá một dòng đã lưu.</summary>
+    [HttpDelete("attempts/{id:guid}")]
+    public async Task<IActionResult> DeleteAttempt(Guid id, CancellationToken ct) =>
+        await english.DeleteAttemptAsync(id, ct) ? NoContent() : NotFound();
 }

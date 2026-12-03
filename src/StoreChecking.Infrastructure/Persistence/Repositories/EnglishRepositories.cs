@@ -135,3 +135,46 @@ public sealed class EnglishTopicRepository(AppDbContext db) : IEnglishTopicRepos
     public void AddLines(IEnumerable<EnglishLessonLine> rows) => db.EnglishLessonLines.AddRange(rows);
     public void RemoveLines(IEnumerable<EnglishLessonLine> rows) => db.EnglishLessonLines.RemoveRange(rows);
 }
+
+public sealed class EnglishAttemptRepository(AppDbContext db) : IEnglishAttemptRepository
+{
+    public async Task<(int Total, IReadOnlyList<EnglishAttempt> Items)> SearchAsync(
+        string? query, Guid? topicId, bool wrongOnly, int skip, int take,
+        CancellationToken ct = default)
+    {
+        var rows = db.EnglishAttempts.AsQueryable();
+
+        if (topicId is { } t) rows = rows.Where(x => x.TopicId == t);
+        if (wrongOnly) rows = rows.Where(x => !x.Ok);
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var needle = query.Trim();
+            // ILike, not Contains: the search must ignore case. It covers the prompt, what
+            // was typed and the note — a learner looking for "thì quá khứ" is searching the
+            // explanation, not the English.
+            rows = rows.Where(x => EF.Functions.ILike(x.Vi, $"%{needle}%")
+                                || EF.Functions.ILike(x.Answer, $"%{needle}%")
+                                || EF.Functions.ILike(x.Note, $"%{needle}%"));
+        }
+
+        var total = await rows.CountAsync(ct);
+
+        // Id breaks the tie, as everywhere else here: now() is transaction time, so every
+        // row of one grading run carries the same created_at to the microsecond, and ties
+        // leave the order undefined between queries — page 2 then repeats page 1.
+        var page = await rows
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Skip(skip).Take(take)
+            .ToListAsync(ct);
+
+        return (total, page);
+    }
+
+    public Task<EnglishAttempt?> FindAsync(Guid id, CancellationToken ct = default) =>
+        db.EnglishAttempts.FirstOrDefaultAsync(x => x.Id == id, ct);
+
+    public void Add(EnglishAttempt row) => db.EnglishAttempts.Add(row);
+    public void AddRange(IEnumerable<EnglishAttempt> rows) => db.EnglishAttempts.AddRange(rows);
+    public void Remove(EnglishAttempt row) => db.EnglishAttempts.Remove(row);
+}

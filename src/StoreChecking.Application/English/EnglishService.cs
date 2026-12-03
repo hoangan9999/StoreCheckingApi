@@ -13,6 +13,7 @@ public sealed class EnglishService(
     ISavedSentenceRepository sentences,
     IEnglishTopicRepository topics,
     IEnglishCategoryRepository categories,
+    IEnglishAttemptRepository attempts,
     ICurrentUser user,
     IUnitOfWork uow)
 {
@@ -509,5 +510,127 @@ public sealed class EnglishService(
         }
 
         return rows;
+    }
+
+    // ---------- Kết quả sửa sai của phần luyện gõ ----------
+
+    /// <summary>
+    /// Upper bound on one save. A drill is a handful of sentences; anything near this is a
+    /// client bug, and without a cap one request can write unbounded rows.
+    /// </summary>
+    private const int MaxAttemptsPerSave = 100;
+
+    private static AttemptDto ToDto(EnglishAttempt r) =>
+        new(r.Id, r.TopicId, r.TopicTitle, r.Vi, r.Reference, r.Answer,
+            r.Fixed, r.Note, r.Ok, r.Score, r.CreatedAt);
+
+    /// <summary>
+    /// Corrections kept from the drill, newest first.
+    /// </summary>
+    /// <param name="wrongOnly">
+    /// Keep only what the AI did not accept. That is the revision list proper — a sentence
+    /// already judged right has nothing left to learn from.
+    /// </param>
+    public async Task<Paged<AttemptDto>> ListAttemptsAsync(
+        int? limit, int? offset, string? q, Guid? topicId, bool wrongOnly,
+        CancellationToken ct = default)
+    {
+        var take = Page.Limit(limit);
+        var skip = Page.Offset(offset);
+
+        var (total, rows) = await attempts.SearchAsync(q, topicId, wrongOnly, skip, take, ct);
+
+        return new Paged<AttemptDto>(total, take, skip, rows.Select(ToDto).ToList());
+    }
+
+    /// <summary>
+    /// Save a drill's corrections — the whole lesson's worth in one transaction.
+    /// </summary>
+    /// <remarks>
+    /// <para>Rows missing a prompt, a sample sentence or an answer are dropped rather than
+    /// refused: they carry nothing to revise from, and failing the call over one of them
+    /// would throw away every good row beside it.</para>
+    /// </remarks>
+    public async Task<IReadOnlyList<AttemptDto>> SaveAttemptsAsync(
+        SaveAttemptsRequest body, CancellationToken ct = default)
+    {
+        var wanted = (body.Items ?? [])
+            .Where(it => it is not null)
+            .Select(it => new
+            {
+                it.TopicId,
+                Title = (it.TopicTitle ?? "").Trim(),
+                Vi = (it.Vi ?? "").Trim(),
+                Reference = (it.Reference ?? "").Trim(),
+                Answer = (it.Answer ?? "").Trim(),
+                Fixed = (it.Fixed ?? "").Trim(),
+                Note = (it.Note ?? "").Trim(),
+                it.Ok,
+                it.Score,
+            })
+            .Where(it => it.Vi.Length > 0 && it.Reference.Length > 0 && it.Answer.Length > 0)
+            .Take(MaxAttemptsPerSave)
+            .ToList();
+
+        if (wanted.Count == 0) throw new ValidationException("Chưa có câu nào để lưu.");
+
+        // One lookup per distinct lesson, not one per sentence: a drill's rows all come
+        // from the same lesson, so asking per row would be a round trip each.
+        var titles = new Dictionary<Guid, string?>();
+        foreach (var id in wanted.Select(w => w.TopicId).OfType<Guid>().Distinct())
+            titles[id] = (await topics.FindAsync(id, ct))?.Title;
+
+        var now = DateTimeOffset.UtcNow;
+        var rows = new List<EnglishAttempt>(wanted.Count);
+
+        foreach (var w in wanted)
+        {
+            // ⚠️ A lesson that is gone — or never belonged to this user — stores as null
+            // instead of refusing the save. This is NOT the rule SetCategoryAsync uses, and
+            // the difference is what the call is for: there the link IS the request, so a
+            // bad id has to be reported. Here the correction is the point and the link is
+            // context. Deleting a lesson on the PC while the phone still has it open is an
+            // ordinary thing to do, and losing the correction over it would be absurd.
+            var known = w.TopicId is { } id && titles.TryGetValue(id, out var t) && t is not null;
+
+            rows.Add(new EnglishAttempt
+            {
+                UserId = user.Id,
+                TopicId = known ? w.TopicId : null,
+
+                // The server's own title wins while the lesson is still there; the client's
+                // copy is only used once there is nothing left to read it from.
+                TopicTitle = known ? titles[w.TopicId!.Value]! : w.Title,
+
+                Vi = w.Vi,
+                Reference = w.Reference,
+                Answer = w.Answer,
+                Fixed = w.Fixed,
+                Note = w.Note,
+                Ok = w.Ok,
+
+                // Clamped rather than rejected: db/028 checks the range, and a client
+                // sending 120 should not get a bare 500 out of the database.
+                Score = Math.Clamp(w.Score, 0, 100),
+
+                CreatedAt = now,
+            });
+        }
+
+        attempts.AddRange(rows);
+        await uow.SaveChangesAsync(ct);
+
+        return rows.Select(ToDto).ToList();
+    }
+
+    /// <returns><c>false</c> when no such row belongs to the current user.</returns>
+    public async Task<bool> DeleteAttemptAsync(Guid id, CancellationToken ct = default)
+    {
+        var row = await attempts.FindAsync(id, ct);
+        if (row is null) return false;
+
+        attempts.Remove(row);
+        await uow.SaveChangesAsync(ct);
+        return true;
     }
 }

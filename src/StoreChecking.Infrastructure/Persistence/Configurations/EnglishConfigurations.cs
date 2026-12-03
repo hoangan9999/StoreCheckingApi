@@ -101,3 +101,32 @@ public sealed class EnglishLessonLineConfiguration : IEntityTypeConfiguration<En
             .OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+public sealed class EnglishAttemptConfiguration : IEntityTypeConfiguration<EnglishAttempt>
+{
+    public void Configure(EntityTypeBuilder<EnglishAttempt> e)
+    {
+        e.ToTable("english_attempts");
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+        e.Property(x => x.UserId).HasColumnName("user_id");
+        e.Property(x => x.TopicId).HasColumnName("topic_id");
+        e.Property(x => x.TopicTitle).HasColumnName("topic_title").HasDefaultValue("");
+        e.Property(x => x.Vi).HasColumnName("vi");
+        e.Property(x => x.Reference).HasColumnName("reference");
+        e.Property(x => x.Answer).HasColumnName("answer");
+        e.Property(x => x.Fixed).HasColumnName("fixed").HasDefaultValue("");
+        e.Property(x => x.Note).HasColumnName("note").HasDefaultValue("");
+        e.Property(x => x.Ok).HasColumnName("ok");
+        e.Property(x => x.Score).HasColumnName("score");
+        e.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
+        e.HasIndex(x => new { x.UserId, x.CreatedAt });
+
+        // Khai quan hệ để EF biết thứ tự ghi, cùng lý do với `topic_id` ở dòng bài. Khác
+        // ở hành vi xoá: xoá bài học thì bản ghi lỗi Ở LẠI, chỉ mất đường về bài.
+        e.HasOne<EnglishTopic>()
+            .WithMany()
+            .HasForeignKey(x => x.TopicId)
+            .OnDelete(DeleteBehavior.SetNull);
+    }
+}

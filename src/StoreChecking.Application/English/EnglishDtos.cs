@@ -82,3 +82,32 @@ public record SaveCategoryRequest(string? Name);
 /// identical, and every save of an edited lesson would quietly unfile it.</para>
 /// </summary>
 public record SetTopicCategoryRequest(Guid? CategoryId);
+
+// ---------- Kết quả sửa sai của phần luyện gõ ----------
+
+/// <summary>One graded sentence as the revision list shows it.</summary>
+/// <param name="TopicId"><c>null</c> once the lesson it came from has been deleted.</param>
+/// <param name="TopicTitle">
+/// The lesson's title as it read when the attempt was made — kept on the row itself so a
+/// deleted lesson still leaves its name behind.
+/// </param>
+public record AttemptDto(
+    Guid Id, Guid? TopicId, string TopicTitle, string Vi, string Reference, string Answer,
+    string Fixed, string Note, bool Ok, int Score, DateTimeOffset CreatedAt);
+
+/// <summary>
+/// One graded sentence being saved.
+/// <para>No line id: see <see cref="StoreChecking.Domain.Entities.EnglishAttempt"/> for
+/// why a row is a snapshot rather than a pointer into the lesson.</para>
+/// </summary>
+public record SaveAttempt(
+    Guid? TopicId, string? TopicTitle, string Vi, string Reference, string Answer,
+    string? Fixed, string? Note, bool Ok, int Score);
+
+/// <summary>
+/// Save a whole drill's worth of corrections at once.
+/// <para>A list because one press of "chấm bằng AI" grades the entire lesson, and writing
+/// them one call at a time over a laptop link that drops (see the Tailscale notes in the
+/// app's CLAUDE.md) is how half a session ends up saved.</para>
+/// </summary>
+public record SaveAttemptsRequest(IReadOnlyList<SaveAttempt>? Items);

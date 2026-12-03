@@ -1060,6 +1060,73 @@ không mang tiếng Việt. `En` giữ nguyên văn code, chỉ `Trim()` hai đ�
 **Đo thật:** 245/245 contract test (thêm 6). Bốn chốt đã thử phá; riêng "một nửa là đủ" làm
 đỏ 6 test khi siết lại thành "đủ cả hai".
 
+## Lưu kết quả sửa sai của phần luyện gõ — `db/028`, 2026-12-03
+
+Người học gõ câu tiếng Anh của mình vào một bài học hoặc một đề luyện dịch, bấm chấm bằng
+AI (hàm serverless bên Vercel, không đi qua đây), rồi app gọi `POST /api/english/attempts`
+để giữ lại **câu của chính họ đã sửa** kèm lý do sai. Không giữ thì chấm xong là xong,
+không còn gì để ôn.
+
+Vì sao ở database chứ không localStorage: cùng lý do với dấu "đang học" ở `db/023` — gõ bài
+trên điện thoại lúc rảnh rồi ôn lại trên PC là cách dùng thật, mà bài học vốn đã phải gọi
+API mới có nên không thêm ràng buộc nào.
+
+### Mỗi dòng là một BẢN CHỤP, không trỏ vào `english_lesson_lines`
+
+Hai lý do, cái nào cũng đủ:
+
+1. Phần luyện gõ bên client đánh số câu theo **chỉ số**, không theo id dòng — đề luyện dịch
+   cũ cắt ra từ **một** dòng `para` nên mọi câu trong đó chung một id.
+2. `PUT /topics/{id}` **thay sạch mọi dòng**, nên một id dòng lưu lại chỉ còn là may rủi.
+
+Bản chụp thì sửa bài, xoá bài, dán lại bài đều không chạm tới. Có contract test cho đúng ca
+sửa bài rồi đọc lại bản ghi.
+
+### Bốn chốt
+
+- ⚠️ **`on delete set null`, KHÔNG phải cascade.** Xoá bài học không được xoá lịch sử lỗi:
+  người ta xoá bài vì học xong hoặc dán lại bản mới, chứ không phải để quên mình từng sai
+  gì. Cascade ở đây là một nút "xoá sạch phần ôn tập" nằm ẩn trong nút Xoá bài.
+- ⚠️ **`topic_title` được CHÉP vào dòng**, cố ý trùng lặp. Nhờ nó mà dòng ôn tập vẫn nói
+  được "câu này ở bài nào" sau khi bài đã bị xoá — lúc đó `topic_id` đã null và không còn
+  gì để join tới. Đổi tên bài thì dòng cũ giữ tên cũ, và đó là đúng: nó ghi hoàn cảnh lúc
+  làm bài, không phải trạng thái hiện tại của bài.
+- ⚠️ **`topicId` không tra ra được thì lưu NULL, không từ chối.** Khác hẳn
+  `PUT /topics/{id}/category`, nơi id sai bị `ValidationException` — ở đó cái liên kết
+  CHÍNH LÀ yêu cầu, còn ở đây bản sửa sai mới là thứ cần giữ và liên kết chỉ là hoàn cảnh.
+  Xoá bài trên PC trong khi điện thoại còn mở bài là chuyện thường; mất luôn bài đã chấm vì
+  chuyện đó thì vô lý. Query filter lo phần bảo mật: bài của người khác đơn giản là không
+  tra ra được, nên cũng rơi về NULL.
+- ⚠️ **Dòng thiếu đề / câu mẫu / bài làm thì BỎ RIÊNG nó**, không làm đổ cả lời gọi. Ngã vì
+  một dòng là mất luôn những dòng tốt bên cạnh. Hết sạch dòng hợp lệ mới trả 400.
+
+### KHÔNG có ràng buộc chống trùng — chỗ cố ý khác `db/019`
+
+`db/019` chốt rằng "trừ tồn hai lần là lỗi database, không phải luật ai đó phải nhớ". Ở đây
+làm khác, và chỗ khác nhau là **hậu quả**: trừ tồn hai lần là một con số sai lặng lẽ, không
+dấu vết, không lấy lại được; một dòng ôn tập trùng thì **nhìn thấy ngay trên danh sách và
+xoá được bằng một nút**.
+
+Đổi lại, lưu cùng một câu sau khi sửa lần hai là chuyện **có ích** — thấy lần trước sai thế
+nào và lần này sửa ra sao. Chặn trùng là mất đúng cái đó. Client cũng đã không gửi lại câu
+nào không đổi từ lần chấm trước.
+
+### Không lưu phần trăm tính tại client
+
+Chỉ giữ `ok` và `score` của AI. Con số kia nói về **độ giống câu mẫu**, mà đo thật bên client
+thì nó không phân biệt được một bản dịch đúng-nhưng-diễn-đạt-khác (50%) với một lỗi trật tự
+từ thật (60%) — bày nó ra trong danh sách ôn tập là mời người học tin vào một con số đã biết
+là không nói đúng điều gì. Nó cũng tính lại được bất cứ lúc nào từ `reference` + `answer`.
+
+`score` được **kẹp 0-100** ở tầng service dù `db/028` đã có check constraint: một client gửi
+120 thì nên lưu được, không nên nhận một lỗi 500 trần từ database.
+
+### Đo thật
+
+**261 contract test** (thêm 16) — ⚠️ **chưa chạy thật**: máy phát triển không có PostgreSQL
+cũng không có Docker (xem `TestDatabase`), nên 256/261 skip tại chỗ. Mười sáu test mới biên
+dịch và được phát hiện đầy đủ; chạy thật là ở GitHub Actions.
+
 ## Việc chưa xong, không thuộc giai đoạn nào
 
 - [ ] **Lỗi JWT "issued at future"** bên Supabase vẫn chưa tìm ra nguyên nhân. API .NET
