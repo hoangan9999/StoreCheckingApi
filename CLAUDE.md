@@ -1127,6 +1127,119 @@ là không nói đúng điều gì. Nó cũng tính lại được bất cứ l�
 cũng không có Docker (xem `TestDatabase`), nên 256/261 skip tại chỗ. Mười sáu test mới biên
 dịch và được phát hiện đầy đủ; chạy thật là ở GitHub Actions.
 
+## Chấm bài tiếng Anh bằng model chạy TẠI MÁY — 2026-12-04
+
+Hai endpoint mới, cả hai sau `[Authorize]` như mọi thứ khác:
+
+| | |
+|---|---|
+| `GET /api/english/ai` | model có dùng được không, và là model nào |
+| `POST /api/english/ai/grade` | chấm một mẻ câu dịch |
+
+Code: `Infrastructure/Ai/OllamaAi.cs` (client), `Application/English/DrillGradeService.cs`
+(vòng lặp + hạn giờ), `Application/Abstractions/ILocalAi.cs` (hợp đồng).
+
+**Không có migration nào** — tính năng này không lưu gì. Kết quả chấm đi tiếp vào
+`/api/english/attempts` (`db/028`) như trước.
+
+### Vì sao API phải đứng giữa
+
+App chạy HTTPS trên Vercel; model nghe ở địa chỉ riêng tư trên laptop. Trình duyệt **chặn**
+một trang HTTPS công khai gọi vào địa chỉ riêng tư, chặn trước cả khi gửi — thử thật thì ra
+`net::ERR_BLOCKED_BY_CLIENT`. Đó đúng là lý do `docker-compose.yml` phải bật Funnel, đã ghi
+trong chính file đó.
+
+API thì đã có HTTPS thật, đã kiểm token, và **đã nằm trên cùng cái máy với model** — nên nó
+là chỗ duy nhất hợp lý. Đường ra ngoài container dùng `host.docker.internal`, y như giọng
+Adam ở cổng 5050.
+
+### ⚠️ Model phải nghe ở `0.0.0.0`
+
+Đo thật: trong container `host.docker.internal` ra **`192.168.65.2`**, mà listener chỉ gắn
+`127.0.0.1` thì không nhận kết nối từ địa chỉ đó. Với Ollama:
+
+```
+setx OLLAMA_HOST "0.0.0.0:11434"
+```
+
+Rồi dựng lại container API để nó nhận `Ai__Url` (compose đã có dòng đó):
+
+```
+docker compose -f C:\Packing\StoreCheckingApi\docker-compose.yml up -d --no-deps api
+```
+
+⚠️ `--no-deps`, đừng bỏ — không thì compose chạm cả `storechecking-db` đang chạy.
+
+### Cấu hình
+
+| Biến | Mặc định | |
+|---|---|---|
+| `Ai__Url` | **rỗng** | trống = tắt hẳn, API chạy y như trước |
+| `Ai__Model` | `qwen3.5:4b-q4_K_M` | ⚠️ phải chỉ định, xem dưới |
+| `Ai__Think` | `false` | bật thì đúng hơn nhưng 295s cho ba câu |
+| `Ai__DeadlineMs` | `45000` | hết giờ thì trả phần đã chấm |
+| `Ai__CallTimeoutMs` | `120000` | lần gọi đầu còn phải nạp model |
+| `Ai__MaxItems` | `12` | cùng con số với hàm Gemini |
+
+⚠️ **`Ai__Model` phải chỉ định, KHÔNG tự lấy model nào đang có.** Mỗi model chấm một kiểu;
+tự đổi là lặng lẽ đổi chất lượng chấm mà không ai thấy. Thiếu đúng model đó thì
+`GET /api/english/ai` nói ra (`hasModel: false` + câu `ollama pull ...`), không lấy cái khác
+thay.
+
+### ⚠️ Chấm TỪNG CÂU MỘT — ngược hàm Gemini, và có lý do
+
+Hàm Gemini trên Vercel gộp cả bài vào một lời gọi vì free tier đếm theo **số lần gọi** mỗi
+phút. Model tại máy không có hạn mức đó nên lý do gộp biến mất, còn lại hai cái lợi:
+
+- đo thật: **~4,3s/câu** khi chấm riêng, **~10,2s/câu** khi gộp (gộp thì model viết dài hơn);
+- **không còn chỗ nào để ghép lệch.** Bên Gemini buộc phải có `index` trong schema rồi lọc
+  theo nó, vì AI đảo hay bỏ sót một phần tử là nhận xét dán nhầm câu — mà dán nhầm thì nhìn
+  vẫn như chạy tốt. Ở đây `index` do **vòng lặp ở máy chủ** giữ, model không bao giờ chạm
+  vào. Có test.
+
+### Ba chốt của `DrillGradeService`
+
+- ⚠️ **Một câu hỏng KHÔNG chặn những câu còn lại** — cùng luật với hộp thư nhãn bên app,
+  nơi một PDF 0 byte từng làm dừng cả mẻ. Lý do hỏng đi về trong `Detail`.
+- ⚠️ **Không câu nào chấm được thì là HỎNG (502), không phải "mẻ rỗng" 200.** Trả rỗng kèm
+  200 là giao diện hiện bảng trắng như thể bài không có gì sai.
+- ⚠️ **Câu ĐẦU luôn được thử**, kể cả khi hạn giờ đặt quá chặt. Kiểm giờ ngay từ câu đầu
+  thì một con số nhỏ trả về mẻ rỗng mà không nói được vì sao.
+
+⚠️ **Kiểm thân request TRƯỚC khi nhìn cấu hình.** Ngược lại thì cùng một lỗi của client lúc
+ra 400 lúc ra 503 tuỳ máy chủ có bật model hay không. Có test.
+
+⚠️ **`DrillGradeService` không có logger** — tầng Application chỉ tham chiếu Domain, không
+tham chiếu `Microsoft.Extensions.*` nào. Lý do hỏng không bị mất: nó đi về trong `Detail`,
+tức là ra tới màn hình, nơi người dùng đọc được.
+
+### ⚠️ Lời nhắc chép nguyên văn từ `api/grade-translation.js` bên app
+
+Không phải cho gọn. Hai lời nhắc khác nhau là cùng một câu trả lời được chấm hai kiểu tuỳ
+hôm đó máy chủ nào đang sống. Và chính đoạn *"câu mẫu chỉ là MỘT cách dịch"* là thứ sửa
+được hai lỗi đã đo: với lời nhắc tự viết, model **đánh sai** một câu đúng nghĩa nhưng khác
+từ (rồi bịa ra một luật ngữ pháp), và **bỏ sót** một lỗi chia thì. Đổi sang lời nhắc của
+Gemini thì cả hai ca đều đúng.
+
+### Đo thật
+
+**10/11 câu đúng** trên `qwen3.5:4b-q4_K_M`, ~4,3s/câu (2,7-6,2s), không bật suy nghĩ. Bắt
+được chia thì, giới từ `at`/`in`, mạo từ `a`/`an`, câu dịch sát tiếng Việt; nhận đúng hai
+câu diễn đạt khác mà vẫn đúng nghĩa. ⚠️ **Trượt một ca quá khứ tiếp diễn, và trượt với
+`score=100`** — đúng loại lỗi im lặng, nên giao diện bên app phải gọi tên engine đã chấm.
+
+**278/278** contract test trên PostgreSQL thật (thêm 17).
+
+⚠️ Ghi chú cũ trong repo nói máy dev *"không có PostgreSQL và không có Docker"* — **đã sai
+từ 2026-12-04**: có Docker, và có container `sc-test-pg` (`postgres:16-alpine`, cổng
+**55990**). Chạy test bằng:
+
+```
+TEST_POSTGRES="Host=localhost;Port=55990;Database=storechecking_test;Username=postgres;Password=postgres" dotnet test
+```
+
+Nhờ vậy 16 test của `db/028` — vốn chỉ skip ở máy — nay đã chạy thật và xanh.
+
 ## Việc chưa xong, không thuộc giai đoạn nào
 
 - [ ] **Lỗi JWT "issued at future"** bên Supabase vẫn chưa tìm ra nguyên nhân. API .NET
