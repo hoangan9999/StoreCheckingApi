@@ -1153,16 +1153,29 @@ API thì đã có HTTPS thật, đã kiểm token, và **đã nằm trên cùng 
 là chỗ duy nhất hợp lý. Đường ra ngoài container dùng `host.docker.internal`, y như giọng
 Adam ở cổng 5050.
 
-### ⚠️ Model phải nghe ở `0.0.0.0`
+### ⚠️ Model KHÔNG cần nghe ở `0.0.0.0` — cứ để `127.0.0.1`
 
-Đo thật: trong container `host.docker.internal` ra **`192.168.65.2`**, mà listener chỉ gắn
-`127.0.0.1` thì không nhận kết nối từ địa chỉ đó. Với Ollama:
+Nghe có vẻ ngược: trong container `host.docker.internal` ra **`192.168.65.2`**, nên nhìn
+thì tưởng một listener gắn loopback sẽ không nhận được. **Sai.** Docker Desktop trên
+Windows chuyển tiếp địa chỉ đó bằng một proxy chạy **trên máy thật**, nên nó nối vào
+loopback của máy được.
+
+Đo thật từ trong container, trong khi Ollama đang gắn `127.0.0.1:11434`:
 
 ```
-setx OLLAMA_HOST "0.0.0.0:11434"
+GET http://host.docker.internal:11434/          -> "Ollama is running"
+GET http://host.docker.internal:11434/api/tags  -> dung danh sach model
 ```
 
-Rồi dựng lại container API để nó nhận `Ai__Url` (compose đã có dòng đó):
+Nên **cứ để loopback**: model không hề mở ra mạng LAN mà vẫn gọi được từ container. Mở ra
+`0.0.0.0` chỉ thêm chỗ phơi ra mà không được gì.
+
+⚠️ Bản đầu của ghi chú này nói ngược lại, vì tôi **suy ra** từ chỗ `host.docker.internal`
+ra `192.168.65.2` chứ không thử. Đúng cái bẫy mà mục `/upload` ở app đã dặn: *tin máy đang
+chạy, đừng tin lần đọc source đó*.
+
+Việc duy nhất phải làm bằng tay là dựng lại container API để nó nhận `Ai__Url` (compose đã
+có dòng đó):
 
 ```
 docker compose -f C:\Packing\StoreCheckingApi\docker-compose.yml up -d --no-deps api

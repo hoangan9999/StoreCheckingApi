@@ -13,10 +13,15 @@ public sealed class AiOptions
     /// máy thật — y như giọng Adam ở cổng 5050, và đường đó đã được thử từ trong container
     /// rồi (xem <c>AdamVoice</c>).</para>
     ///
-    /// <para>⚠️ Model phải nghe ở <c>0.0.0.0</c>, không phải <c>127.0.0.1</c>. Đo thật:
-    /// trong container <c>host.docker.internal</c> ra <c>192.168.65.2</c>, mà một listener
-    /// chỉ gắn vào loopback thì không nhận kết nối từ địa chỉ đó. Với Ollama là đặt biến
-    /// môi trường <c>OLLAMA_HOST=0.0.0.0:11434</c> rồi chạy lại.</para>
+    /// <para>⚠️ <b>Model KHÔNG cần nghe ở <c>0.0.0.0</c> — cứ để <c>127.0.0.1</c>.</b> Nghe
+    /// có vẻ ngược, vì trong container <c>host.docker.internal</c> ra <c>192.168.65.2</c>.
+    /// Nhưng Docker Desktop trên Windows chuyển tiếp chỗ đó bằng một proxy chạy TRÊN MÁY
+    /// THẬT, nên nó nối vào loopback của máy được. Đo thật từ trong container với Ollama
+    /// đang gắn <c>127.0.0.1:11434</c>: <c>GET /</c> trả "Ollama is running" và
+    /// <c>/api/tags</c> trả đúng danh sách model.</para>
+    ///
+    /// <para>Nên cứ để loopback: như vậy model <b>không hề mở ra mạng LAN</b>, mà vẫn gọi
+    /// được từ container. Mở ra <c>0.0.0.0</c> chỉ thêm chỗ phơi ra mà không được gì.</para>
     /// </summary>
     public string Url { get; init; } = "";
 

@@ -124,9 +124,11 @@ services:
       # ---------- Chấm bài tiếng Anh bằng model chạy TẠI MÁY ----------
       # Để trống Ai__Url thì phần này tắt và API chạy y như trước.
       #
-      # ⚠️ Model phải nghe ở 0.0.0.0, KHÔNG phải 127.0.0.1. Đo thật: trong container
-      # host.docker.internal ra 192.168.65.2, mà listener chỉ gắn loopback thì không nhận
-      # kết nối từ địa chỉ đó. Với Ollama:  setx OLLAMA_HOST 0.0.0.0:11434  rồi chạy lại.
+      # ⚠️ Model KHÔNG cần nghe ở 0.0.0.0 — cứ để 127.0.0.1. Docker Desktop trên Windows
+      # chuyển tiếp host.docker.internal bằng proxy chạy TRÊN MÁY THẬT, nên nó nối vào
+      # loopback được. Đo thật từ trong container, Ollama đang gắn 127.0.0.1:11434: trả
+      # "Ollama is running" và /api/tags ra đúng danh sách model. Để loopback thì model
+      # không hề mở ra mạng LAN mà vẫn gọi được.
       #
       # ⚠️ Vì sao phải đi qua API chứ không để trình duyệt gọi thẳng vào model: app chạy
       # HTTPS trên Vercel, model nghe ở địa chỉ riêng tư trên máy. Trình duyệt CHẶN trang

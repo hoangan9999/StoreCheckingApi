@@ -82,7 +82,7 @@ public sealed class OllamaAi(
             // trạng thái "không gọi tới được" chính là câu trả lời mà giao diện cần.
             return new LocalAiStatus(false, false, options.Model, [],
                 $"Không gọi tới được máy chủ model ({ex.GetType().Name}). " +
-                "Thường là chưa chạy, hoặc còn nghe ở 127.0.0.1 nên container không với tới.");
+                "Thường là chưa chạy Ollama, hoặc máy đang ngủ.");
         }
     }
 
