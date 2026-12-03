@@ -104,9 +104,24 @@ var facebook = new StoreChecking.Infrastructure.Media.FacebookOptions
     ApiVersion = builder.Configuration["Facebook:ApiVersion"] ?? "v23.0",
 };
 
+// Model AI chạy NGAY TRÊN MÁY NÀY, dùng để chấm bài tiếng Anh khi Gemini không trả lời.
+// Thiếu Ai__Url thì phần đó tắt và API chạy y như trước.
+//
+// ⚠️ Địa chỉ mặc định bỏ TRỐNG, cố ý: bật một đường gọi ra ngoài container chỉ vì nó có
+// giá trị mặc định là thứ chạy được ở máy này mà hỏng ở máy khác. Compose đặt nó vào.
+var ai = new StoreChecking.Infrastructure.Ai.AiOptions
+{
+    Url = builder.Configuration["Ai:Url"] ?? "",
+    Model = builder.Configuration["Ai:Model"] ?? "qwen3.5:4b-q4_K_M",
+    Think = builder.Configuration.GetValue("Ai:Think", false),
+    DeadlineMs = builder.Configuration.GetValue("Ai:DeadlineMs", 45_000),
+    CallTimeoutMs = builder.Configuration.GetValue("Ai:CallTimeoutMs", 120_000),
+    MaxItems = builder.Configuration.GetValue("Ai:MaxItems", 12),
+};
+
 builder.Services.AddInfrastructure(
     connString, TimeSpan.FromSeconds(Math.Max(warmupSeconds, 0)), mediaRoot, geminiKey, ttsUrl,
-    facebook);
+    facebook, ai);
 builder.Services.AddSingleton<LastRequestClock>();
 
 builder.Services.AddControllers();

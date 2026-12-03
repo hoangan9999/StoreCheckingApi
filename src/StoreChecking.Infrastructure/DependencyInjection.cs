@@ -28,7 +28,8 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services, string connectionString, TimeSpan warmupInterval,
         string mediaRoot, string geminiApiKey, string ttsUrl,
-        StoreChecking.Infrastructure.Media.FacebookOptions facebook)
+        StoreChecking.Infrastructure.Media.FacebookOptions facebook,
+        StoreChecking.Infrastructure.Ai.AiOptions? ai = null)
     {
         // Pool settings applied before anything else sees the string, so the migrator and
         // the DbContext agree on how connections are kept.
@@ -73,6 +74,14 @@ public static class DependencyInjection
             sp.GetRequiredService<ILogger<StoreChecking.Infrastructure.Media.GeminiScriptWriter>>(),
             geminiApiKey));
 
+        // Model AI chạy tại máy. Mặc định TẮT (Url rỗng) nên không đặt cấu hình thì mọi
+        // thứ y như trước; phần chấm chỉ im lặng báo "chưa bật" chứ không hỏng lúc khởi động.
+        services.AddSingleton(ai ?? new StoreChecking.Infrastructure.Ai.AiOptions());
+        services.AddSingleton<ILocalAi>(sp => new StoreChecking.Infrastructure.Ai.OllamaAi(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<ILogger<StoreChecking.Infrastructure.Ai.OllamaAi>>(),
+            sp.GetRequiredService<StoreChecking.Infrastructure.Ai.AiOptions>()));
+
         // ---------- Repositories ----------
         services.AddScoped<IWorkDayRepository, WorkDayRepository>();
         services.AddScoped<IWorkMonthNoteRepository, WorkMonthNoteRepository>();
@@ -106,6 +115,7 @@ public static class DependencyInjection
         services.AddScoped<WorkCalendarService>();
         services.AddScoped<StoreChecking.Application.Media.MediaService>();
         services.AddScoped<EnglishService>();
+        services.AddScoped<DrillGradeService>();
         services.AddScoped<NotesService>();
         services.AddScoped<PackingService>();
         services.AddScoped<ExpensesService>();

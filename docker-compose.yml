@@ -121,6 +121,24 @@ services:
       # trong container ra máy thật — đã thử từ trong container, trả 200.
       Media__TtsUrl: http://host.docker.internal:5050/
 
+      # ---------- Chấm bài tiếng Anh bằng model chạy TẠI MÁY ----------
+      # Để trống Ai__Url thì phần này tắt và API chạy y như trước.
+      #
+      # ⚠️ Model phải nghe ở 0.0.0.0, KHÔNG phải 127.0.0.1. Đo thật: trong container
+      # host.docker.internal ra 192.168.65.2, mà listener chỉ gắn loopback thì không nhận
+      # kết nối từ địa chỉ đó. Với Ollama:  setx OLLAMA_HOST 0.0.0.0:11434  rồi chạy lại.
+      #
+      # ⚠️ Vì sao phải đi qua API chứ không để trình duyệt gọi thẳng vào model: app chạy
+      # HTTPS trên Vercel, model nghe ở địa chỉ riêng tư trên máy. Trình duyệt CHẶN trang
+      # HTTPS công khai gọi vào địa chỉ riêng tư — chặn trước cả khi gửi. Đúng cái lý do
+      # service tailscale dưới đây phải bật Funnel.
+      Ai__Url: ${AI_URL:-http://host.docker.internal:11434/}
+      Ai__Model: ${AI_MODEL:-qwen3.5:4b-q4_K_M}
+      # Suy nghĩ trước khi trả lời. Đo trên máy này: bật thì chấm đúng hơn nhưng 295 giây
+      # cho ba câu — không chờ nổi. Bật thì nhớ nâng Ai__DeadlineMs lên theo.
+      Ai__Think: ${AI_THINK:-false}
+      Ai__DeadlineMs: ${AI_DEADLINE_MS:-45000}
+
       # ---------- Đăng video lên Fanpage ----------
       # Video dựng xong là tự đăng. Thiếu hai biến đầu thì bỏ qua phần đăng, video vẫn
       # dựng bình thường. Cùng cặp khoá mà hàm trên Vercel đang dùng.

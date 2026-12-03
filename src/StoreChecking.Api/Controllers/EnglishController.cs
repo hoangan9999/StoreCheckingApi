@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using StoreChecking.Application.Abstractions;
 using StoreChecking.Application.English;
 
 namespace StoreChecking.Api.Controllers;
@@ -10,7 +11,10 @@ namespace StoreChecking.Api.Controllers;
 [Route("api/english")]
 [Tags("Tiếng Anh")]
 [Produces("application/json")]
-public sealed class EnglishController(EnglishService english) : ControllerBase
+public sealed class EnglishController(
+    EnglishService english,
+    ILocalAi localAi,
+    DrillGradeService drill) : ControllerBase
 {
     // ---------- Saved vocabulary ----------
 
@@ -174,4 +178,57 @@ public sealed class EnglishController(EnglishService english) : ControllerBase
     [HttpDelete("attempts/{id:guid}")]
     public async Task<IActionResult> DeleteAttempt(Guid id, CancellationToken ct) =>
         await english.DeleteAttemptAsync(id, ct) ? NoContent() : NotFound();
+    // ---------- Chấm bài bằng model chạy TẠI MÁY ----------
+
+    /// <summary>Model tại máy có dùng được không, và là model nào.</summary>
+    /// <remarks>
+    /// Giao diện gọi trước khi bày nút chấm, để không mời người dùng bấm một thứ đang tắt.
+    /// ⚠️ Không bao giờ trả lỗi: "không gọi tới được" chính là một câu trả lời hợp lệ.
+    /// </remarks>
+    [HttpGet("ai")]
+    public async Task<IActionResult> AiStatus(CancellationToken ct)
+    {
+        var st = await localAi.ProbeAsync(ct);
+        return Ok(new
+        {
+            configured = localAi.Configured,
+            reachable = st.Reachable,
+            hasModel = st.HasModel,
+            model = st.Model,
+            installed = st.Installed,
+            maxItems = localAi.MaxItems,
+            deadlineMs = localAi.DeadlineMs,
+            detail = st.Detail,
+        });
+    }
+
+    /// <summary>Chấm một mẻ câu dịch bằng model tại máy.</summary>
+    /// <remarks>
+    /// Cùng hình dạng request/response với hàm Gemini trên Vercel, nên client đổi engine mà
+    /// không phải đổi cách đọc kết quả. Bên trong thì chấm TỪNG CÂU MỘT — xem ILocalAi.
+    /// </remarks>
+    [HttpPost("ai/grade")]
+    public async Task<IActionResult> AiGrade(
+        [FromBody] GradeDrillRequest? body, CancellationToken ct)
+    {
+        // ⚠️ Kiểm thân request TRƯỚC khi nhìn tới cấu hình. Ngược lại thì một request sai
+        // nhận câu trả lời khác nhau tuỳ máy chủ có bật model hay không — cùng một lỗi của
+        // client mà lúc thì 400 lúc thì 503, không ai lần ra được.
+        var items = drill.Clean(body?.Items);
+        if (items.Count == 0) return BadRequest(new { error = "Chưa có câu nào để chấm." });
+
+        if (!localAi.Configured)
+            return StatusCode(503, new { error = "Máy chủ chưa bật phần chấm tại máy (thiếu Ai__Url)." });
+
+        try
+        {
+            return Ok(await drill.GradeAsync(items, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 502: máy chủ này chạy tốt, thứ ở phía sau nó mới hỏng. Thông điệp đi thẳng ra
+            // vì nó nói đúng việc cần làm (chưa chạy model, chưa pull model, hết giờ).
+            return StatusCode(502, new { error = ex.Message });
+        }
+    }
 }
