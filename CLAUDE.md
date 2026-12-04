@@ -1400,10 +1400,78 @@ So với Gemini trên bản đã deploy (27 lượt, câu trung tính): **21/27 
 này, 10/11). Model tại máy ở đây là **lưới hứng** — và nó có việc thật: Gemini đã 504 một
 lần trong lúc làm tính năng này.
 
+### Gán vai lên từng mẩu chữ của câu — `parts`, 2026-12-04
+
+Câu trả lời nay kèm `src` + `parts[]`, mỗi mẩu là `{at, len, slot, gloss}`, để app **tô
+lên chính câu đó**: chữ nào là `S`, chữ nào là `V2/V-ed`.
+
+⚠️ **`Slots` là danh sách ĐÓNG 30 vai**, đúng một lý do với `Structures`: một nhãn gán sai
+lên một chữ thì **không có gì báo** — người học đọc "was" là V2 rồi học theo. Nhãn lạ thì
+vứt cả mẩu và **đếm lại** (`DroppedParts`). `CanonSlot` tha hoa thường và tha khoảng trắng
+(`to+V` = `to + V`), không tha gì khác — có test là không nhãn nào trùng nhãn khác sau khi
+bỏ khoảng trắng, vì trùng thì phép tha này im lặng chọn dòng gặp trước.
+
+⚠️ **Mọi nhãn phải CÓ MẶT trong ít nhất một công thức** ở `Grammar`. Đó là thứ nối cái tô
+trên câu với công thức in ngay bên trên nó: một nhãn không nằm trong công thức nào là ký
+hiệu người học không biết dò vào đâu. Có test.
+
+⚠️ **KHÔNG lọc nhãn theo công thức của riêng cấu trúc đã chọn** — nghe chặt hơn nhưng sai
+hướng. Công thức hiện tại tiếp diễn viết `am/is/are` chứ không viết `be`, nên lọc như vậy
+là vứt nhãn `be` model gán cho chữ "is": một nhãn **ĐÚNG** bị vứt, tức hỏng về phía làm
+tính năng trông như không chạy. Danh sách gộp thì mỗi nhãn vẫn là ký hiệu có thật, chỉ là
+người học dò nó qua bảng nghĩa app in bên dưới.
+
+⚠️ **Trả về CHỈ SỐ, không trả về chữ.** Client chỉ việc cắt từ `Src`, và nó **không được
+tự tìm lại bằng `IndexOf`**: phép tìm ở đây tha dấu nháy cong nên "I've" khớp câu "I’ve",
+mà client so thẳng thì trượt mất, hoặc bắt đúng chữ đó ở **một lần xuất hiện khác** — cả
+hai đều không để lại dấu vết nào.
+
+⚠️ **`Soft()` KHÁC `Flat()`, và đó là cả lý do nó tồn tại.** `Flat` gom khoảng trắng và bỏ
+dấu câu nên nó **đổi độ dài**: Flat trả lời "mẩu này có trong câu không", còn Soft trả lời
+"ở chỗ nào". Dùng Flat để tìm chỗ thì "was" trong `I’ve lived there, since I was a child.`
+ra 25 thay vì 26, và nhãn rơi sang chữ bên cạnh. Có test.
+
+⚠️ **Mỗi mẩu tìm TỪ CHỖ MẨU TRƯỚC KẾT THÚC**, không tìm lại từ đầu câu. Nhờ vậy vừa đúng
+thứ tự vừa không chồng nhau, mà cả hai đều cần: hai mẩu chồng nhau thì app không có cách
+nào tô ra, còn tìm lại từ đầu thì "That" và "that" trong cùng một câu đều trỏ về lần xuất
+hiện đầu. Có test, phá ra **2 đỏ**.
+
+⚠️ **Câu chỉ tô được vai mà không gọi được tên cấu trúc thì VẪN trả về.** Phép kiểm "model
+không nói được gì" phải tính cả `Parts`, nếu không thì một câu tô đủ vai bị báo là model im
+lặng — nói dối, và mất luôn phần tô.
+
+**Bảng `Slots` bên `api/explain-sentence.js` được SINH RA từ bảng này**, không gõ lại bằng
+tay. Đã so bằng máy: **30/30 dòng trùng từng chữ**, `readParts` của JS ra **đúng chỉ số**
+với cả 7 ca của test C#, và đoạn lời nhắc về `parts` trùng khớp từng chữ (**495 ký tự**).
+
+### Tô vai: đo thật
+
+Model tại máy, 8 câu qua đúng những class đang chạy (~16-39s/câu), chạy **hai lượt**: tô
+được, nhưng **gán nhầm nhiều** ở cả hai lượt — `[S] "A"` cho "A value type", `[S] "we will
+stay at home"`, `[N] "Reading"` cho một danh động từ, `[V-ing] "have been working"` gộp cả
+trợ động từ vào, `[S] "The"` tách rời `[O] "report"`, `[modal] "want"`, và rõ nhất là
+**`[N] ","`** — gán nhãn danh từ cho một dấu phẩy.
+
+Dấu phẩy đó lọt qua **cả hai** phép lọc một cách hoàn toàn hợp lệ: nó CÓ THẬT trong câu, và
+`N` CÓ THẬT trong danh sách. Không phép kiểm bằng máy nào bắt được nó.
+
+⚠️ **Danh sách đóng chặn được BỊA NHÃN, không chặn được GÁN NHẦM** — mà gán nhầm mới là
+thứ hay xảy ra ở model nhỏ. Đó là lý do thứ hai để `auto` của phần giải thích ưu tiên
+Gemini, và là lý do popup phải gọi tên engine đã trả lời.
+
+Gemini trên bản deploy, 10 câu: **10/10 câu có nhãn, 31 mẩu (3,1 mẩu/câu), 0 mẩu bị vứt,
+0 mẩu sai thứ tự**, trung vị 4,8s. Mọi mẩu cắt thẳng từ `src` ra đúng chữ.
+
+⚠️ **Đã thử thêm một câu "luôn gán S và động từ chính" vào lời nhắc rồi GỠ LẠI.** Chạy lại
+đúng 10 câu đó: mẩu mỗi câu **3,1 → 3,1**, số câu có nhãn `S` **7/10 → 6/9**. Nó không tăng
+gì, chỉ đổi chỗ nhãn này sang nhãn khác — Gemini vốn lật qua lật lại giữa các lượt, đúng
+như đã ghi cho luật "chọn dạng câu". Đổi lại, lượt đó sinh một nhãn **sai**: "that one" ra
+`N` thay vì `O`. **Nhãn thiếu thì nhìn thấy và vô hại; nhãn sai thì không có gì báo.**
+
 ### Đo thật phần còn lại
 
-**302/302** contract test trên PostgreSQL thật (thêm 24: 22 cho `LocalAiExplainTests`, 2
-cho `LocalAiContractTests`). Bảy chốt đã thử phá, mỗi cái đúng số đỏ nó giữ:
+**313/313** contract test trên PostgreSQL thật (thêm 35: 33 cho `LocalAiExplainTests`, 2
+cho `LocalAiContractTests`). Mười ba chốt đã thử phá, mỗi cái đúng số đỏ nó giữ:
 
 | Chốt thử phá | Đỏ |
 |---|---|
@@ -1414,6 +1482,12 @@ cho `LocalAiContractTests`). Bảy chốt đã thử phá, mỗi cái đúng s�
 | `FormulaFor` đoán bừa khi không biết cấu trúc | 1 |
 | lấy công thức từ model thay vì từ bảng | 1 |
 | một dòng trong `Grammar` thiếu công thức | 2 |
+| nhận bừa mọi nhãn vai | 1 |
+| dùng `Flat` thay `Soft` để tìm chỗ | 1 |
+| tìm lại mẩu từ đầu câu | 2 |
+| thêm một nhãn không có trong công thức nào | 1 |
+| `GlossFor` đoán nghĩa cho nhãn lạ | 1 |
+| bỏ `Parts` khỏi phép kiểm "không nói được gì" | 1 |
 
 ⚠️ **Chốt dấu nháy cong lúc đầu KHÔNG có test nào giữ** — thử phá mới lộ ra, và đó cũng là
 lúc phát hiện `’` và `'` chưa bao giờ được gom về một.
