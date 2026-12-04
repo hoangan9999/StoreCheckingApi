@@ -1263,6 +1263,132 @@ TEST_POSTGRES="Host=localhost;Port=55990;Database=storechecking_test;Username=po
 
 Nhờ vậy 16 test của `db/028` — vốn chỉ skip ở máy — nay đã chạy thật và xanh.
 
+## Giải thích ngữ pháp một câu — `/api/english/ai/explain`, 2026-12-04
+
+`POST /api/english/ai/explain` nhận **MỘT** câu tiếng Anh (kèm nghĩa tiếng Việt nếu có),
+trả về tên cấu trúc ngữ pháp + vì sao + tối đa 3 chỗ đáng chú ý. App gọi nó khi người học
+double click vào một câu.
+
+```
+SentenceExplainService  -> ILocalAi.ExplainAsync  -> OllamaAi (Ollama trên cùng máy)
+```
+
+Dùng lại nguyên bộ dây đã có cho phần chấm bài: cùng `AiOptions`, cùng `ChatAsync` (đã
+tách ra khỏi `GradeOneAsync` để hai việc dùng chung), cùng `Configured` → 503 khi chưa bật.
+
+| Mã trả về | Khi nào |
+|---|---|
+| 400 | không có câu tiếng Anh nào |
+| 503 | máy chủ chưa bật phần AI tại máy (thiếu `Ai__Url`) |
+| 502 | model trả về rỗng hoặc mọi ý đều trích chữ không có trong câu |
+
+### Hai chốt chống model bịa
+
+Giải thích ngữ pháp là **tài liệu để học theo**. Cùng luật đã ghi cho phần ra đề: sai ở đó
+thì người học học theo cái sai, và **không có gì báo lỗi**.
+
+**1. `Structures` — danh sách cấu trúc ĐÓNG, 21 dòng.** Model phải chép lại đúng một dòng;
+tên khác thì `Grammar` để trống. Đo thật trên `qwen3.5:4b-q4_K_M` với lời nhắc mở: nó gọi
+`Do you check your emails before sending them?` là *"câu hỏi đuôi (question tag)"* và bịa
+cả *"Nguy thức"*. Với lời nhắc mở, **8/10 câu sai**.
+
+⚠️ **`Canon()` tha phần trong ngoặc — KHÔNG phải nới danh sách.** `Câu hỏi Yes/No` hay
+`yes-no question` đều nhận ra thành dòng đầy đủ `Câu hỏi Yes/No (yes-no question)`. Mọi
+đường ra vẫn là một dòng **có thật** trong `Structures`, nên model vẫn không có cách nào
+bịa. Cần vì đo thật: **4/8 câu để trống trong khi chính `Why` gọi đúng tên** — model
+*biết* mà không chép nổi cả dòng. Để trống phải có nghĩa là "không biết".
+
+⚠️ **`Canon` phải so BẰNG, không `StartsWith`** — `StartsWith` thì `Hiện tại` khớp
+`Hiện tại đơn`, và một mẩu chữ vô nghĩa thành một cái tên. Có test; đổi sang `StartsWith`
+là đỏ đúng test đó.
+
+⚠️ Và có test kiểm **không dòng nào trùng nửa tên với dòng khác** — trùng thì `Canon` im
+lặng chọn dòng đầu tiên gặp, tức là chọn sai một trong hai mà không báo.
+
+**2. `ParseExplain` — phép kiểm TRÍCH DẪN.** Mỗi `part` model nói là "trong câu" phải thật
+sự có trong câu, so sau khi qua `Flat()`. Không có thì vứt và **ĐẾM** vào `Dropped` để giao
+diện nói rõ vứt mấy ý. Mọi ý đều bị vứt thì ném, kèm câu nói rõ là *"N ý đều trích chữ
+không có trong câu"* — khác hẳn câu cho ca model nói-không-ra-gì.
+
+Vì vậy câu lệnh "TRÍCH NGUYÊN VĂN" trong lời nhắc không phải lời khuyên lịch sự: bỏ nó thì
+model diễn đạt lại theo ý nó, phép kiểm vứt sạch, và tính năng trông như model câm.
+
+⚠️ **`Flat()` gom dấu nháy cong `’` về `'`.** Dữ liệu bài học **thật** dùng dấu nháy cong
+(`I’ve lived there since I was a child.`), nên thiếu dòng đó là mọi ý trích chữ có dấu nháy
+bị vứt oan. Chỗ này chỉ lộ khi **thử phá**: bỏ phần dấu nháy khỏi `Flat()` mà **không test
+nào đỏ** — đó là lúc thấy hai dạng dấu nháy chưa bao giờ được gom về một. Nay có test.
+
+`Flat()` cũng coi `-` là ký tự của chữ (`yes-no`, `well-known`), và `ParseExplain` bỏ ý
+thiếu `note` **mà không đếm là bịa** — thiếu lời giải thích thì không phải một ý, không
+phải một lần bịa.
+
+### ⚠️ DÙNG LẠI lời nhắc của Gemini, và phải giống TỪNG CHỮ
+
+Bản Gemini ở `api/explain-sentence.js` bên repo Angular. Hai lời nhắc khác nhau nghĩa là
+cùng một câu được giải thích hai kiểu tuỳ hôm đó engine nào đang sống, mà người học không
+biết vì sao. **So bằng máy, không bằng mắt**: phần luật chọn cấu trúc dài **550 ký tự,
+trùng khớp**. Sửa một bên thì so lại.
+
+### Một câu một lời gọi — ngược với phần chấm bài, có lý do
+
+Phần chấm gộp cả bài vào một lời gọi vì bậc miễn phí Gemini đếm theo **số lần gọi**. Ở đây
+không có gì để gộp: người học bấm vào **đúng một câu**. Và nhờ vậy `index` **không bao giờ
+đi vào tay model** — không còn chỗ nào để ghép lệch, đúng cái bẫy mà phần chấm phải chống
+bằng schema + lọc theo index.
+
+`numPredict: 500` (phần chấm dùng ít hơn) vì câu trả lời ở đây dài hơn: một đoạn `why` cộng
+ba ý.
+
+### Nhãn thì lấn hết nhãn dạng câu — hai luật trong lời nhắc
+
+Câu vừa khớp một **thì** vừa khớp một **dạng câu** thì AI chọn cái thì: đúng mà **vô dụng**.
+Đo thật trên Gemini trước khi sửa, bốn câu cùng một kiểu:
+
+| Câu | Ra | Thứ đáng nói |
+|---|---|---|
+| `Do you check your emails before sending them?` | Hiện tại đơn (3/3) | câu hỏi Yes/No |
+| `Where did you buy that shirt?` | Quá khứ đơn | câu hỏi Wh- |
+| `I want to learn more about it.` | Hiện tại đơn | nguyên mẫu có to |
+| `Reading every day helps a lot.` | Hiện tại đơn | danh động từ |
+
+**Luật chung** ("khớp cả hai thì chọn DẠNG CÂU, nói cái thì ở mục why") kéo 0/6 lên khoảng
+một nửa nhưng **không ổn định**: câu đầu ra đúng 2/2 ở một lượt đo rồi **sai 2/2 ở lượt
+sau**.
+
+⚠️ **Nên có luật thứ hai neo vào dấu `?`** — tín hiệu dứt khoát duy nhất ở chỗ này, và một
+tín hiệu kiểm được bằng máy thì không lật. Sau khi thêm: Yes/No **4/4**, Wh- **3/3**, một
+câu Yes/No mới **2/2**. Luật chỉ chặn nhãn **thì** cho câu hỏi, **không** chặn dạng câu
+khác — `If it rains, will you stay home?` thì điều kiện mới là cái đáng nói.
+
+### Đo thật — và chỗ nó vẫn sai
+
+Model tại máy, 8 câu qua đúng những class đang chạy: **6/8 đúng, 0 để trống, 2 sai**, trung
+vị **~21s/câu** (11,9-25,3s). ⚠️ **Model này chạy lại ra kết quả khác**, nên một lượt 8 câu
+**không tách được** tác dụng của `Canon` khỏi nhiễu — thứ chắc chắn về `Canon` là nó *chỉ
+có thể* biến ô trống thành một dòng có thật, không bao giờ đổi dòng này thành dòng khác, và
+đó là điều **test** chứng minh chứ không phải phép đo.
+
+So với Gemini trên bản đã deploy (27 lượt, câu trung tính): **21/27 đúng**, trung vị
+**3,35s** — tức model tại máy **chậm hơn 6 lần và sai nhiều hơn**. Vì vậy phía app, chế độ
+`auto` của phần **giải thích** ưu tiên **Gemini**, ngược với phần **chấm bài** (ưu tiên máy
+này, 10/11). Model tại máy ở đây là **lưới hứng** — và nó có việc thật: Gemini đã 504 một
+lần trong lúc làm tính năng này.
+
+### Đo thật phần còn lại
+
+**298/298** contract test trên PostgreSQL thật (thêm 20: 18 cho `LocalAiExplainTests`, 2
+cho `LocalAiContractTests`). Năm chốt đã thử phá, mỗi cái đúng số đỏ nó giữ:
+
+| Chốt thử phá | Đỏ |
+|---|---|
+| nhận bừa mọi tên cấu trúc | 2 |
+| bỏ hẳn phép khớp nửa tên (`Canon`) | 1 |
+| `Equals` → `StartsWith` trong `Canon` | 1 |
+| bỏ dấu nháy cong khỏi `Flat()` | 1 (test viết thêm sau khi thử phá lần đầu **không đỏ**) |
+
+⚠️ **Chốt dấu nháy cong lúc đầu KHÔNG có test nào giữ** — thử phá mới lộ ra, và đó cũng là
+lúc phát hiện `’` và `'` chưa bao giờ được gom về một.
+
 ## Việc chưa xong, không thuộc giai đoạn nào
 
 - [ ] **Lỗi JWT "issued at future"** bên Supabase vẫn chưa tìm ra nguyên nhân. API .NET
