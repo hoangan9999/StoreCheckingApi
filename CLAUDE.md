@@ -1492,6 +1492,157 @@ cho `LocalAiContractTests`). Mười ba chốt đã thử phá, mỗi cái đún
 ⚠️ **Chốt dấu nháy cong lúc đầu KHÔNG có test nào giữ** — thử phá mới lộ ra, và đó cũng là
 lúc phát hiện `’` và `'` chưa bao giờ được gom về một.
 
+## Giọng đọc tiếng Anh bằng model chạy TẠI MÁY — `/api/english/voice`, 2026-12-04
+
+Kokoro (`kokoro-v1.0.onnx`, 82M tham số) chạy ngoài Docker qua `tools/kokoro-server.py`;
+API chỉ là đường ống. `GET /api/english/voice` hỏi trạng thái, `POST /api/english/voice/speak`
+đọc một câu và trả về **byte WAV**.
+
+### Vì sao tồn tại: HẠN MỨC, không phải chất giọng
+
+Gemini TTS (hàm `api/speak.js` bên app) nghe tự nhiên nhưng đo thật 2026-12-04 trên bậc
+miễn phí: **10 lượt mỗi NGÀY cho mỗi model**, hai model TTS là **20 đoạn tiếng một ngày** —
+đúng bằng một bài học 20 dòng. Còn `speechSynthesis` trên laptop này chỉ có ba giọng SAPI
+đời cũ (David / Mark / Zira), đúng cái "đọc liền liền không tự nhiên" đã than.
+
+Kokoro tại máy **không có hạn mức**. Đo thật trên laptop này:
+
+| | Số đo |
+|---|---|
+| Nạp model | **1,00s**, một lần lúc khởi động |
+| Mỗi câu | **~0,7-1,2s** (744ms cho 1,96s tiếng; 851ms cho 2,26s tiếng) |
+| Nhanh hơn thực | **2,6-2,9 lần** |
+| Định dạng | WAV 24 kHz mono 16-bit — **y hệt Gemini trả về**, nên client không phải đổi gì |
+
+⚠️ **Chỗ "nhanh hơn thực" mới là thứ làm nên cả thiết kế bên client.** Câu sau sinh xong
+*trước khi* câu trước ngưng, nên app đọc cả bài **sinh tiếng ngay trong lúc đọc** và không
+có khoảng im nào — khác hẳn đường Gemini (~4s/câu, phải tải sẵn cả bài trước).
+
+### Cấu hình
+
+| Biến | Mặc định | |
+|---|---|---|
+| `Kokoro__Url` | **rỗng** | trống = tắt hẳn, API chạy y như trước |
+| `Kokoro__CallTimeoutMs` | `15000` | rộng gấp hơn mười lần số đo |
+| `Kokoro__Speed` | `0.95` | khớp `RATE` của giọng máy bên app |
+
+⚠️ **`Kokoro__Url` KHÔNG phải `Media__TtsUrl`.** Cái kia ở cổng 5050 là **giọng Adam** —
+một bản clone giọng **tiếng Việt** dựng cho video marketing. Đưa câu tiếng Anh vào đó thì
+chữ được phát âm theo luật tiếng Việt, nghe méo; đã hỏng đúng vậy một lần (xem CLAUDE.md
+của app, mục 2026-11-13). Hai đường khác nhau, khác cổng, khác tên — đừng gộp.
+
+⚠️ **Máy chủ đọc nghe ở `127.0.0.1`, đừng mở ra `0.0.0.0`.** Cùng chuyện đã đo cho Ollama:
+Docker Desktop trên Windows chuyển tiếp `host.docker.internal` bằng một proxy chạy **trên
+máy thật**, nên nó nối vào loopback được. Đo thật từ trong một container, trong khi máy đọc
+đang gắn `127.0.0.1:5055`:
+
+```
+GET  http://host.docker.internal:5055/health -> {"ok": true, "model": "kokoro-v1.0.onnx", ...}
+POST http://host.docker.internal:5055/speak  -> http=200 type=audio/wav bytes=129068
+```
+
+### ⚠️ Dựng lại container để nhận biến mới — và PHẢI kiểm `/health` sau đó
+
+Watchtower dựng lại container với **đúng cấu hình cũ** mà container đang có, nó không đọc
+lại `docker-compose.yml`. Nên một biến môi trường mới chỉ vào máy bằng lệnh compose:
+
+```
+docker compose -f C:\Packing\StoreCheckingApi\docker-compose.yml up -d --no-deps api
+```
+
+⚠️ **Lệnh này đo thật ngày 2026-12-04 thì để container ở trạng thái `Created` mà KHÔNG
+chạy**, và in thêm một dòng `no such service: db` sau khi đã `Recreated`. API chết hẳn
+(mọi lời gọi 502) tới khi:
+
+```
+docker start storechecking-api
+```
+
+Vì vậy **sau lệnh compose phải hỏi `/health`**, đừng tin dòng "Recreated". Trên máy này
+`keep-backend-up.ps1` cũng tự dựng lại trong vòng 5 phút, nhưng một máy không có vòng canh
+đó thì API nằm chết mà không có gì báo.
+
+### `keep-backend-up.ps1` nay canh luôn máy đọc
+
+`Invoke-VoiceCheck` hỏi `http://127.0.0.1:5055/health`, không trả lời thì bật lại bằng
+`Start-Process -WindowStyle Hidden`, log ở `%LOCALAPPDATA%\storechecking-kokoro.log`.
+
+Gộp vào vòng canh đang có thay vì thêm một lối tắt Startup thứ hai: cùng một luật "máy bật
+thì nó trả lời", mà một lối tắt nữa là một thứ nữa để quên cài trên máy sau.
+
+- ⚠️ **Hỏi `/health`, đừng tìm tiến trình python.** Một tiến trình còn sống mà model chưa
+  nạp xong thì chưa đọc được, và "có tiến trình" sẽ gọi đó là bình thường.
+- ⚠️ **Hỏng ở phần máy đọc KHÔNG được chạm tới phần container** (try/catch riêng trong vòng
+  lặp). App còn giọng của máy để lùi về nên không đọc được là chuyện nhỏ; API chết là cả
+  app chết.
+- ⚠️ **Sửa file script thì phải khởi động lại vòng canh** — PowerShell đọc cả file một lần
+  lúc chạy, nên tiến trình đang chạy giữ bản cũ mãi. Khởi động lại bằng chính
+  `wscript.exe "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\storechecking-backend.vbs"`.
+- Ollama thì **không cần canh**: nó tự đặt mục khởi động của riêng nó (khoá `Run` của
+  HKCU *và* `Ollama.lnk` trong thư mục Startup) — đã kiểm.
+
+### Máy chủ đọc: ba chốt
+
+- ⚠️ **Danh sách giọng CHỈ CÓ tiếng Anh.** Model có **54 giọng** nhưng phần lớn là tiếng
+  khác (`ef_`/`em_` Tây Ban Nha, `ff_` Pháp, `hf_`/`hm_` Hindi, `if_`/`im_` Ý, `jf_`/`jm_`
+  Nhật, `pf_`/`pm_` Bồ, `zf_`/`zm_` Trung). File này gọi `create(..., lang='en-us')` nên
+  một câu tiếng Anh đọc bằng giọng Nhật là **đúng cái lỗi đã gặp với giọng Adam**. Lọc còn
+  **28 giọng** (`af_`/`am_` Mỹ, `bf_`/`bm_` Anh). Lọc ở máy chủ chứ không ở client: phép
+  kiểm tên giọng trong `/speak` đọc chính danh sách này, nên một cái lọc vừa cắt bớt ở chỗ
+  chọn vừa **từ chối** ở chỗ gọi.
+- ⚠️ **Model nạp MỘT LẦN rồi giữ** (gọi `load()` trước `serve_forever`). Nạp mất ~1 giây;
+  nạp lại mỗi request là tăng gấp đôi thời gian chờ mỗi câu cho một việc không cần làm lại.
+- ⚠️ **Một lúc chỉ sinh MỘT câu (`LOCK`).** Phiên ONNX không hứa là gọi song song được an
+  toàn, và máy này chỉ có một CPU — hai câu cùng lúc không nhanh hơn, chỉ thêm chỗ để vỡ.
+
+### `KokoroVoice`: hai chốt
+
+- ⚠️ **Kiểm đúng là WAV trước khi chuyển tiếp** (`wav.Length >= 44` và 4 byte đầu là
+  `RIFF`). Một thân rỗng hay một trang lỗi HTML mà cứ chuyển tiếp thì client phát ra **im
+  lặng** — nhìn y như câu bị bỏ qua, và không có gì báo. Có test; phá ra 1 đỏ.
+- ⚠️ **Lý do của máy chủ đọc đi THẲNG ra client**, không bị gói lại thành một mã số. Câu
+  của nó nói đúng việc cần làm ("không có giọng …", "câu dài quá 600 ký tự"), còn "lỗi 502"
+  thì không. Có test; phá ra 1 đỏ.
+- ⚠️ **`ok: false` ở `/health` nghĩa là máy chủ đã lên nhưng model CHƯA nạp xong** — chưa
+  đọc được. Gộp nó vào "gọi tới được" thì client bày nút đọc ra rồi lời gọi đầu hỏng, mà
+  nó chỉ cần chờ thêm một giây. Cửa sổ đó có thật mỗi lần máy chủ đọc vừa khởi động (1,00s).
+  Có test; phá ra 1 đỏ.
+
+### Endpoint: cùng cách trả lời với `ai/grade`
+
+400 cho request sai (**kiểm thân request TRƯỚC khi nhìn cấu hình**), 503 khi chưa bật
+(`thiếu Kokoro__Url`), 502 khi thứ phía sau hỏng. `GET /api/english/voice` **không bao giờ
+trả lỗi** — "không gọi tới được" là một câu trả lời hợp lệ mà client cần.
+
+⚠️ **KHÔNG có mức chặn độ dài câu ở API.** Máy chủ đọc đã có mức của chính nó (600 ký tự)
+và nó mới là bên biết model chịu được bao nhiêu. Đặt thêm một con số ở đây là hai mức chặn
+cho cùng một việc, rồi hai câu báo lỗi khác nhau cho cùng một nguyên nhân. Có test; thêm
+một mức chặn vào là 1 đỏ.
+
+⚠️ **`voices` luôn là một MẢNG, kể cả rỗng — không phải `null`.** Client lặp qua nó để vẽ ô
+chọn; một lần trả `null` là chỗ đó ném lỗi ngay khi mở bài, mà lỗi đó chỉ xảy ra trên máy
+chưa bật máy đọc — đúng cái máy mà người viết code không ngồi trước. Có test; phá ra 1 đỏ.
+
+### Đo thật
+
+**324/324** contract test trên PostgreSQL thật (thêm 11: 6 cho trạng thái "chưa bật", 5
+cho `EnglishVoiceLiveTests`).
+
+⚠️ **`EnglishVoiceLiveTests` dựng một máy chủ đọc GIẢ bằng Kestrel trên cổng loopback tự
+chọn**, rồi trỏ `KokoroOptions` vào đó qua `WithWebHostBuilder`. Phải có lớp này vì hai
+chốt quan trọng nhất của đường ống — "thân không phải WAV" và "lý do đi thẳng ra client" —
+**không thể** kiểm bằng trạng thái `Kokoro__Url` rỗng. Cổng 0 chứ không phải cổng cố định:
+đặt cứng là test hỏng ngẫu nhiên trên máy đang có thứ khác nghe ở đó.
+
+**Sáu chốt đã thử phá, mỗi cái đúng 1 đỏ:** bỏ phép kiểm RIFF, gói lý do lại thành mã số,
+coi `ok:false` là gọi tới được, kiểm cấu hình trước thân request, API tự đặt thêm mức chặn
+độ dài, và trả `voices: null` khi rỗng.
+
+Chưa đo được: lời gọi thật từ **container thật** tới **máy đọc thật** qua endpoint này —
+nó đứng sau đăng nhập nên cần token của người dùng. Phần đã đo là hai nửa của chính đường
+đó: controller + `KokoroVoice` qua HTTP thật (contract test), và container → máy đọc thật
+(curl từ trong container, bảng số ở trên).
+
 ## Việc chưa xong, không thuộc giai đoạn nào
 
 - [ ] **Lỗi JWT "issued at future"** bên Supabase vẫn chưa tìm ra nguyên nhân. API .NET
