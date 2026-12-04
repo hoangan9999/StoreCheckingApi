@@ -265,4 +265,55 @@ public class LocalAiExplainTests
         Assert.Equal("", SentenceExplainService.CleanEn("   "));
         Assert.Equal("", SentenceExplainService.CleanEn(null));
     }
+
+    /// <summary>
+    /// Model gõ thiếu phần trong ngoặc thì vẫn nhận ra, không để trống.
+    ///
+    /// <para>Đo thật trên model tại máy: 4/8 câu để trống trong khi <c>why</c> gọi đúng
+    /// tên cấu trúc. Nó biết mà không chép nổi cả dòng.</para>
+    /// </summary>
+    [Fact]
+    public void Ten_cau_truc_thieu_phan_trong_ngoac_van_nhan_ra()
+    {
+        Assert.Equal("Câu hỏi Yes/No (yes-no question)", OllamaAi.Canon("Câu hỏi Yes/No"));
+        Assert.Equal("Câu hỏi Yes/No (yes-no question)", OllamaAi.Canon("yes-no question"));
+        Assert.Equal("Câu hỏi Yes/No (yes-no question)", OllamaAi.Canon("YES-NO QUESTION"));
+        Assert.Equal("Mệnh đề quan hệ (relative clause)", OllamaAi.Canon("  mệnh đề quan hệ  "));
+        Assert.Equal("Danh động từ (gerund)", OllamaAi.Canon("gerund"));
+    }
+
+    /// <summary>
+    /// ⚠️ Tha phần trong ngoặc KHÔNG được thành nhận bừa. Mọi đường ra vẫn phải là một
+    /// dòng có thật trong danh sách.
+    /// </summary>
+    [Fact]
+    public void Tha_phan_trong_ngoac_khong_phai_noi_danh_sach()
+    {
+        Assert.Equal("", OllamaAi.Canon("Câu hỏi đuôi"));
+        Assert.Equal("", OllamaAi.Canon("question tag"));
+        Assert.Equal("", OllamaAi.Canon("Nguy thức"));
+        Assert.Equal("", OllamaAi.Canon("Hiện tại"));          // nửa của nửa thì không
+        Assert.Equal("", OllamaAi.Canon("present"));
+        Assert.Equal("", OllamaAi.Canon("(present simple)"));  // còn dấu ngoặc thì không
+        Assert.Equal("", OllamaAi.Canon(""));
+        Assert.Equal("", OllamaAi.Canon(null));
+    }
+
+    /// <summary>
+    /// Hai dòng không được trùng nửa tên nào, nếu không thì tha phần trong ngoặc sẽ trả
+    /// về dòng đầu tiên gặp — im lặng chọn sai một trong hai.
+    /// </summary>
+    [Fact]
+    public void Khong_dong_nao_trung_nua_ten_voi_dong_khac()
+    {
+        var halves = new List<string>();
+        foreach (var x in OllamaAi.Structures)
+        {
+            var open = x.IndexOf(" (", StringComparison.Ordinal);
+            Assert.True(open > 0, $"dòng thiếu phần trong ngoặc: {x}");
+            halves.Add(x[..open].ToLowerInvariant());
+            halves.Add(x[(open + 2)..^1].ToLowerInvariant());
+        }
+        Assert.Equal(halves.Count, halves.Distinct().Count());
+    }
 }

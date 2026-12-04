@@ -205,6 +205,40 @@ public sealed class OllamaAi(
     /// <para>Tách riêng, <c>public static</c>, để test đọc được chính phép đối chiếu này
     /// mà không cần một máy chủ model đang chạy — giống <see cref="Parse"/>.</para>
     /// </summary>
+    /// <summary>
+    /// Đưa tên model nói về ĐÚNG một dòng trong <see cref="Structures"/>, hoặc chuỗi rỗng.
+    ///
+    /// <para>Nhận ba cách viết của cùng một dòng: nguyên dòng, chỉ nửa tiếng Việt, chỉ
+    /// nửa tiếng Anh trong ngoặc. Hoa thường không tính.</para>
+    ///
+    /// <para>⚠️ <b>Đây KHÔNG phải nới danh sách đóng.</b> Mọi đường ra vẫn là một dòng CÓ
+    /// THẬT trong danh sách, nên model vẫn không có cách nào bịa ra một cái tên — chỉ là
+    /// tha cho chuyện nó quên chép phần trong ngoặc. Nới thật (nhận bừa tên nào nghe
+    /// giống) là mở lại đúng cái bẫy mà danh sách này sinh ra để đóng.</para>
+    ///
+    /// <para>Vì sao cần: đo thật trên model tại máy, 4/8 câu bị để trống trong khi chính
+    /// mục <c>why</c> gọi đúng tên ("Câu này dùng mệnh đề quan hệ để giới thiệu thêm thông
+    /// tin về chủ ngữ..."). Nó BIẾT câu trả lời mà không chép nổi đúng dòng, và cái để
+    /// trống đó làm mất thông tin nó đã có. Để trống phải có nghĩa là "không biết", chứ
+    /// không phải "biết mà gõ thiếu bốn chữ trong ngoặc".</para>
+    /// </summary>
+    public static string Canon(string? said)
+    {
+        var s = (said ?? "").Trim();
+        if (s.Length == 0) return "";
+
+        foreach (var x in Structures)
+        {
+            if (x.Equals(s, StringComparison.OrdinalIgnoreCase)) return x;
+
+            var open = x.IndexOf(" (", StringComparison.Ordinal);
+            if (open < 0) continue;
+            if (x[..open].Equals(s, StringComparison.OrdinalIgnoreCase)) return x;
+            if (x[(open + 2)..^1].Equals(s, StringComparison.OrdinalIgnoreCase)) return x;
+        }
+        return "";
+    }
+
     public static AiExplainResult ParseExplain(string en, string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -240,8 +274,7 @@ public sealed class OllamaAi(
         // Khớp thì lấy ĐÚNG dòng trong danh sách, không lấy dạng model gõ ra: cùng một cấu
         // trúc phải hiện ra cùng một chuỗi, dù model viết hoa viết thường kiểu gì.
         var said = (r.TryGetProperty("grammar", out var g) ? g.GetString() ?? "" : "").Trim();
-        var grammar = Structures.FirstOrDefault(
-            x => x.Equals(said, StringComparison.OrdinalIgnoreCase)) ?? "";
+        var grammar = Canon(said);
 
         return new AiExplainResult(
             grammar,
