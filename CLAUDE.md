@@ -1360,6 +1360,32 @@ tín hiệu kiểm được bằng máy thì không lật. Sau khi thêm: Yes/No
 câu Yes/No mới **2/2**. Luật chỉ chặn nhãn **thì** cho câu hỏi, **không** chặn dạng câu
 khác — `If it rains, will you stay home?` thì điều kiện mới là cái đáng nói.
 
+### Công thức của cấu trúc — bảng HẰNG, model không viết ra nó
+
+`AiExplainResult.Formula` kèm theo tên cấu trúc: `S + have/has been + V-ing`,
+`If + S + V2/were, S + would + V`, …
+
+⚠️ **Công thức là hằng số trong `Grammar`, model tuyệt đối không sinh ra nó.** Công thức
+là thuộc tính của **cấu trúc** chứ không phải của **câu**, mà danh sách cấu trúc vốn đã
+đóng — nên mỗi dòng có đúng một công thức, **đúng do cách dựng**. Để model tự viết là mở
+lại đúng cái bẫy mà cả tính năng này sinh ra để đóng: một công thức sai thì người học chép
+vào vở, và không có gì báo. Có test nhét sẵn một trường `formula` bịa vào JSON của model —
+`ParseExplain` phải bỏ qua nó.
+
+⚠️ **Tên và công thức nằm trong MỘT mảng `Grammar`, không phải hai bảng song song**, và
+`Structures` **suy ra** từ nó (`Grammar.Select(x => x.Name)`). Hai bảng thì thêm một dòng
+bên này mà quên bên kia là một cấu trúc không có công thức, chỉ lộ khi gặp đúng câu ấy.
+Có test kiểm mọi dòng đều có công thức — bỏ trống một dòng là **2 đỏ**.
+
+⚠️ **`FormulaFor` không đoán.** Tên ngoài danh sách, hay chuỗi rỗng (model không gọi được
+tên nào), đều trả về rỗng. Trả về một công thức mặc định là **1 đỏ**.
+
+Công thức đi theo tên **đã qua `Canon`**, nên model gõ thiếu phần trong ngoặc vẫn ra đúng
+công thức.
+
+⚠️ **Bảng bên `api/explain-sentence.js` được SINH RA từ bảng này, không gõ lại bằng tay.**
+Đã so bằng máy: **21/21 dòng trùng khớp từng chữ**. Sửa ở đây thì sinh lại bên kia.
+
 ### Đo thật — và chỗ nó vẫn sai
 
 Model tại máy, 8 câu qua đúng những class đang chạy: **6/8 đúng, 0 để trống, 2 sai**, trung
@@ -1376,8 +1402,8 @@ lần trong lúc làm tính năng này.
 
 ### Đo thật phần còn lại
 
-**298/298** contract test trên PostgreSQL thật (thêm 20: 18 cho `LocalAiExplainTests`, 2
-cho `LocalAiContractTests`). Năm chốt đã thử phá, mỗi cái đúng số đỏ nó giữ:
+**302/302** contract test trên PostgreSQL thật (thêm 24: 22 cho `LocalAiExplainTests`, 2
+cho `LocalAiContractTests`). Bảy chốt đã thử phá, mỗi cái đúng số đỏ nó giữ:
 
 | Chốt thử phá | Đỏ |
 |---|---|
@@ -1385,6 +1411,9 @@ cho `LocalAiContractTests`). Năm chốt đã thử phá, mỗi cái đúng số
 | bỏ hẳn phép khớp nửa tên (`Canon`) | 1 |
 | `Equals` → `StartsWith` trong `Canon` | 1 |
 | bỏ dấu nháy cong khỏi `Flat()` | 1 (test viết thêm sau khi thử phá lần đầu **không đỏ**) |
+| `FormulaFor` đoán bừa khi không biết cấu trúc | 1 |
+| lấy công thức từ model thay vì từ bảng | 1 |
+| một dòng trong `Grammar` thiếu công thức | 2 |
 
 ⚠️ **Chốt dấu nháy cong lúc đầu KHÔNG có test nào giữ** — thử phá mới lộ ra, và đó cũng là
 lúc phát hiện `’` và `'` chưa bao giờ được gom về một.
