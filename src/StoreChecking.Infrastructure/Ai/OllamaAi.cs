@@ -333,6 +333,14 @@ public sealed class OllamaAi(
     /// thứ làm cho phép đối chiếu ở <see cref="ParseExplain"/> dùng được. Bỏ nó đi thì
     /// model diễn đạt lại mẩu chữ theo ý nó, phép đối chiếu vứt sạch mọi ý, và tính năng
     /// trông như model không nói được gì.</para>
+    /// <para>⚠️ <b>Luật "khớp cả thì lẫn dạng câu thì chọn DẠNG CÂU" là chốt về giá trị
+    /// của cả tính năng, không phải chuyện văn phong.</b> Đo thật trên Gemini đã deploy,
+    /// bốn câu cùng một kiểu sai: <c>Do you check your emails before sending them?</c> ra
+    /// "Hiện tại đơn" 3/3 lần (không phải câu hỏi Yes/No), <c>Where did you buy that
+    /// shirt?</c> ra "Quá khứ đơn", còn <c>I want to learn more about it.</c> và
+    /// <c>Reading every day helps a lot.</c> đều ra "Hiện tại đơn". Mọi câu đó ĐÚNG mà VÔ
+    /// DỤNG: người học bấm vào để biết câu này có gì đặc biệt, lại nhận câu trả lời nhạt
+    /// nhất trong những câu cùng đúng. Nhãn thì không mất, chỉ chuyển xuống mục why.</para>
     /// </summary>
     private static string ExplainPromptFor(AiExplainItem it) =>
         "Bạn là giáo viên tiếng Anh, giải thích cho một người Việt đang học.\n\n" +
@@ -342,6 +350,10 @@ public sealed class OllamaAi(
         "- grammar: CHÉP ĐÚNG MỘT dòng trong danh sách dưới đây, không được viết tên khác, " +
         "không được tự đặt tên. Không dòng nào đúng thì để chuỗi rỗng.\n" +
         string.Concat(Structures.Select(x => $"    {x}\n")) +
+        "  Câu vừa khớp một THÌ (hiện tại đơn, quá khứ đơn...) vừa khớp một DẠNG CÂU (câu " +
+        "hỏi, bị động, điều kiện, mệnh đề quan hệ, danh động từ, nguyên mẫu có to, mệnh " +
+        "lệnh, so sánh, động từ khuyết thiếu) thì chọn DẠNG CÂU, rồi nói cái thì ở mục why. " +
+        "Cái thì là cái ít nói lên điều gì hơn trong hai cái cùng đúng.\n" +
         "- why: vì sao câu này dùng cấu trúc đó và nó diễn đạt ý gì. TIẾNG VIỆT, tối đa 2 câu.\n" +
         "- points: TỐI ĐA 3 chỗ đáng chú ý, và chỉ những chỗ bạn CHẮC CHẮN. Thà ít còn hơn " +
         "sai: không chắc thì bỏ, danh sách rỗng vẫn tốt hơn một ý đoán bừa. Ưu tiên chia " +
