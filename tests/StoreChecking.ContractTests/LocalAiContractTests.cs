@@ -88,7 +88,34 @@ public sealed class LocalAiContractTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
-    /// <summary>Cả hai endpoint đứng sau đăng nhập, như mọi thứ khác trong API này.</summary>
+    // ---------- Giải thích ngữ pháp ----------
+
+    /// <summary>Chưa bật thì nói là chưa bật, giống hệt phần chấm — một kiểu trả lời cho cả hai.</summary>
+    [DbFact]
+    public async Task Giai_thich_khi_chua_bat_thi_tra_503_kem_ly_do()
+    {
+        var res = await NewUser().PostJson("/api/english/ai/explain",
+            new { en = "I have been working here for three years.", vi = "" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+        Assert.Contains("Ai__Url", (await Json.Read(res)).GetProperty("error").GetString());
+    }
+
+    /// <summary>
+    /// Không có câu tiếng Anh là lỗi của người gửi (400), kiểm TRƯỚC khi nhìn tới model.
+    /// <para>Cùng lý do với mẻ rỗng bên phần chấm: câu trả lời cho một request sai không
+    /// được đổi theo việc máy có bật model hay không.</para>
+    /// </summary>
+    [DbFact]
+    public async Task Giai_thich_khong_co_cau_nao_thi_tra_400()
+    {
+        var res = await NewUser().PostJson("/api/english/ai/explain", new { en = "   ", vi = "có nghĩa" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("Chưa có câu tiếng Anh", (await Json.Read(res)).GetProperty("error").GetString());
+    }
+
+    /// <summary>Cả ba endpoint đứng sau đăng nhập, như mọi thứ khác trong API này.</summary>
     [DbFact]
     public async Task Chua_dang_nhap_thi_khong_goi_duoc()
     {
@@ -97,5 +124,7 @@ public sealed class LocalAiContractTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/english/ai")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await anon.PostJson("/api/english/ai/grade", Items(One()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anon.PostJson("/api/english/ai/explain", new { en = "hello" })).StatusCode);
     }
 }

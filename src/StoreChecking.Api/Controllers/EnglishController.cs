@@ -14,7 +14,8 @@ namespace StoreChecking.Api.Controllers;
 public sealed class EnglishController(
     EnglishService english,
     ILocalAi localAi,
-    DrillGradeService drill) : ControllerBase
+    DrillGradeService drill,
+    SentenceExplainService explain) : ControllerBase
 {
     // ---------- Saved vocabulary ----------
 
@@ -228,6 +229,32 @@ public sealed class EnglishController(
         {
             // 502: máy chủ này chạy tốt, thứ ở phía sau nó mới hỏng. Thông điệp đi thẳng ra
             // vì nó nói đúng việc cần làm (chưa chạy model, chưa pull model, hết giờ).
+            return StatusCode(502, new { error = ex.Message });
+        }
+    }
+
+    /// <summary>Câu này đang dùng ngữ pháp gì.</summary>
+    /// <remarks>
+    /// Một câu một lời gọi — không có mẻ nào ở đây, vì người học bấm vào đúng một câu.
+    /// Cùng cách trả lỗi với <see cref="AiGrade"/> để client đọc một kiểu.
+    /// </remarks>
+    [HttpPost("ai/explain")]
+    public async Task<IActionResult> AiExplain(
+        [FromBody] ExplainSentenceRequest? body, CancellationToken ct)
+    {
+        // Kiểm thân request TRƯỚC khi nhìn tới cấu hình — cùng lý do với ai/grade.
+        var en = SentenceExplainService.CleanEn(body?.En);
+        if (en.Length == 0) return BadRequest(new { error = "Chưa có câu tiếng Anh nào để giải thích." });
+
+        if (!localAi.Configured)
+            return StatusCode(503, new { error = "Máy chủ chưa bật phần AI tại máy (thiếu Ai__Url)." });
+
+        try
+        {
+            return Ok(await explain.ExplainAsync(en, SentenceExplainService.CleanVi(body?.Vi), ct));
+        }
+        catch (InvalidOperationException ex)
+        {
             return StatusCode(502, new { error = ex.Message });
         }
     }

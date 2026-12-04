@@ -22,6 +22,7 @@ public class LocalAiGradeTests
         public int DeadlineMs { get; init; } = 45_000;
         public int Calls { get; private set; }
         public Func<AiGradeItem, AiGradeResult>? OnGrade { get; init; }
+        public Func<AiExplainItem, AiExplainResult>? OnExplain { get; init; }
         public TimeSpan Delay { get; init; } = TimeSpan.Zero;
 
         public Task<LocalAiStatus> ProbeAsync(CancellationToken ct = default) =>
@@ -34,6 +35,14 @@ public class LocalAiGradeTests
             return OnGrade is null
                 ? new AiGradeResult(item.Index, true, 100, item.Answer, "")
                 : OnGrade(item);
+        }
+
+        public Task<AiExplainResult> ExplainAsync(AiExplainItem item, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(OnExplain is null
+                ? new AiExplainResult("Thì hiện tại đơn (present simple)", "Việc thường ngày.", [], 0)
+                : OnExplain(item));
         }
     }
 

@@ -116,6 +116,7 @@ public static class DependencyInjection
         services.AddScoped<StoreChecking.Application.Media.MediaService>();
         services.AddScoped<EnglishService>();
         services.AddScoped<DrillGradeService>();
+        services.AddScoped<SentenceExplainService>();
         services.AddScoped<NotesService>();
         services.AddScoped<PackingService>();
         services.AddScoped<ExpensesService>();

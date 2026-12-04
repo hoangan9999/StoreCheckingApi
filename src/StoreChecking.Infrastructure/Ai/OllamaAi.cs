@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -88,23 +89,39 @@ public sealed class OllamaAi(
 
     public async Task<AiGradeResult> GradeOneAsync(AiGradeItem item, CancellationToken ct = default)
     {
+        var content = await ChatAsync(PromptFor(item), OneSchema, 512, $"chấm câu {item.Index}", ct);
+        return Parse(item.Index, content);
+    }
+
+    /// <summary>
+    /// Một lượt hỏi model: gửi lời nhắc, buộc ra JSON đúng schema, trả về chuỗi JSON đó.
+    ///
+    /// <para>Dùng chung cho chấm bài và giải thích ngữ pháp. Gộp vì phần bắt lỗi ở đây
+    /// không hiển nhiên — mã trạng thái, rồi ca "trả về rỗng kèm done_reason" — mà chép
+    /// đôi thì sớm muộn chỉ một bên được sửa.</para>
+    /// </summary>
+    /// <param name="numPredict">Trần số token trả lời. Giải thích dài hơn chấm nên cần trần cao hơn.</param>
+    /// <param name="what">Việc đang làm, chỉ để ghi log.</param>
+    private async Task<string> ChatAsync(
+        string prompt, object schema, int numPredict, string what, CancellationToken ct)
+    {
         if (!Configured) throw new InvalidOperationException("Chưa đặt Ai__Url.");
 
         var body = new
         {
             model = options.Model,
-            messages = new[] { new { role = "user", content = PromptFor(item) } },
+            messages = new[] { new { role = "user", content = prompt } },
             stream = false,
             think = options.Think,
             // Buộc ra JSON đúng schema. Nhờ nó mà không phải gỡ dấu ```json quanh câu trả lời.
-            format = OneSchema,
-            options = new { num_ctx = 4096, num_predict = 512 },
+            format = schema,
+            options = new { num_ctx = 4096, num_predict = numPredict },
         };
 
         using var client = http.CreateClient();
         client.Timeout = TimeSpan.FromMilliseconds(options.CallTimeoutMs);
 
-        // Đo từng câu. Đây là con số cần khi ai đó nói "chấm chậm": model 4B trên máy này
+        // Đo từng lượt. Đây là con số cần khi ai đó nói "chậm": model 4B trên máy này
         // chỉ nhét được một phần vào VRAM nên ~4,3s/câu là bình thường, còn hàng chục giây
         // một câu nghĩa là nó đang chạy hẳn trên CPU.
         var sw = Stopwatch.StartNew();
@@ -129,10 +146,8 @@ public sealed class OllamaAi(
                 $"Model không trả về nội dung nào{(why is null ? "" : $" (done_reason={why})")}.");
         }
 
-        log.LogInformation("Chấm câu {Index} bằng {Model} mất {Ms} ms.",
-            item.Index, options.Model, sw.ElapsedMilliseconds);
-
-        return Parse(item.Index, content);
+        log.LogInformation("Model {Model} {What} mất {Ms} ms.", options.Model, what, sw.ElapsedMilliseconds);
+        return content;
     }
 
     /// <summary>
@@ -152,6 +167,190 @@ public sealed class OllamaAi(
             (r.TryGetProperty("fixed", out var f) ? f.GetString() ?? "" : "").Trim(),
             (r.TryGetProperty("note", out var nt) ? nt.GetString() ?? "" : "").Trim());
     }
+
+
+    // ---------- Giải thích ngữ pháp một câu ----------
+
+    /// <summary>Hình dạng câu trả lời cho phần giải thích.</summary>
+    private static readonly object ExplainSchema = new
+    {
+        type = "object",
+        properties = new
+        {
+            grammar = new { type = "string" },
+            why = new { type = "string" },
+            points = new
+            {
+                type = "array",
+                items = new
+                {
+                    type = "object",
+                    properties = new { part = new { type = "string" }, note = new { type = "string" } },
+                    required = new[] { "part", "note" },
+                },
+            },
+        },
+        required = new[] { "grammar", "why", "points" },
+    };
+
+    public async Task<AiExplainResult> ExplainAsync(AiExplainItem item, CancellationToken ct = default)
+    {
+        var content = await ChatAsync(ExplainPromptFor(item), ExplainSchema, 500, "giải thích ngữ pháp", ct);
+        return ParseExplain(item.En, content);
+    }
+
+    /// <summary>
+    /// Đọc câu trả lời, và VỨT mọi ý trích chữ không có trong câu.
+    ///
+    /// <para>Tách riêng, <c>public static</c>, để test đọc được chính phép đối chiếu này
+    /// mà không cần một máy chủ model đang chạy — giống <see cref="Parse"/>.</para>
+    /// </summary>
+    public static AiExplainResult ParseExplain(string en, string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var r = doc.RootElement;
+
+        var kept = new List<AiExplainPoint>();
+        var dropped = 0;
+        var flatEn = Flat(en);
+
+        if (r.TryGetProperty("points", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var p in arr.EnumerateArray())
+            {
+                var part = (p.TryGetProperty("part", out var pt) ? pt.GetString() ?? "" : "").Trim();
+                var note = (p.TryGetProperty("note", out var nt) ? nt.GetString() ?? "" : "").Trim();
+
+                // Một ý không có lời giải thích thì không phải một ý. Không tính là bịa.
+                if (note.Length == 0) continue;
+
+                var flatPart = Flat(part);
+                if (flatPart.Length == 0 || !flatEn.Contains(flatPart, StringComparison.Ordinal))
+                {
+                    dropped++;
+                    continue;
+                }
+                kept.Add(new AiExplainPoint(part, note));
+            }
+        }
+
+        // ⚠️ Tên cấu trúc không có trong danh sách đóng thì BỎ, không hiện lên. Model tự
+        // đặt tên là chỗ nó sai nhiều nhất (xem `Structures`), và một cái tên sai in đậm
+        // ở đầu popup là thứ người học nhớ lâu nhất.
+        // Khớp thì lấy ĐÚNG dòng trong danh sách, không lấy dạng model gõ ra: cùng một cấu
+        // trúc phải hiện ra cùng một chuỗi, dù model viết hoa viết thường kiểu gì.
+        var said = (r.TryGetProperty("grammar", out var g) ? g.GetString() ?? "" : "").Trim();
+        var grammar = Structures.FirstOrDefault(
+            x => x.Equals(said, StringComparison.OrdinalIgnoreCase)) ?? "";
+
+        return new AiExplainResult(
+            grammar,
+            (r.TryGetProperty("why", out var w) ? w.GetString() ?? "" : "").Trim(),
+            kept,
+            dropped);
+    }
+
+    /// <summary>
+    /// Dạng đem đi đối chiếu: hạ chữ thường, bỏ dấu câu, gom khoảng trắng về một dấu cách.
+    ///
+    /// <para>Bỏ dấu câu vì model hay trích kèm hoặc bỏ bớt dấu phẩy cuối mẩu, mà dấu phẩy
+    /// không phải thứ quyết định mẩu đó có thật hay không.</para>
+    ///
+    /// <para>⚠️ <b>Dấu nháy CONG và dấu nháy THẲNG phải gom về một.</b> Bài học dán từ chỗ
+    /// khác thường mang dấu cong (<c>’</c>), còn model thì gõ dấu thẳng (<c>'</c>) — không
+    /// gom lại thì "I’ve" trong câu và "I've" model trích ra là hai chuỗi khác nhau, nên
+    /// mọi ý về chữ viết tắt bị vứt oan mà nhìn như model bịa. Có test.</para>
+    ///
+    /// <para>Giữ dấu nháy và gạch nối làm KÝ TỰ CỦA CHỮ, không đổi thành dấu cách: nhờ vậy
+    /// "well known" không khớp "well-known". Model viết lại mẩu chữ theo ý nó đúng là thứ
+    /// phép đối chiếu này sinh ra để chặn. Có test.</para>
+    /// </summary>
+    private static string Flat(string s)
+    {
+        var sb = new StringBuilder((s ?? "").Length);
+        foreach (var ch in (s ?? "").ToLowerInvariant())
+        {
+            if (ch == '\u2019') { sb.Append('\''); continue; }
+            sb.Append(char.IsLetterOrDigit(ch) || ch is '\'' or '-' ? ch : ' ');
+        }
+
+        return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>
+    /// Danh sách cấu trúc ĐÓNG mà model phải chọn một.
+    ///
+    /// <para>⚠️ <b>Để model tự đặt tên cấu trúc là chỗ nó sai nhiều nhất.</b> Đo thật trên
+    /// 10 câu lấy từ chính bài học: với lời nhắc mở, nó gọi câu
+    /// <c>"Do you check your emails before sending them?"</c> là <i>"câu hỏi đuôi
+    /// (question tag)"</i> — trong câu không có tag nào — và gọi
+    /// <c>"I think I would sell model cars"</c> là <i>"hiện tại đơn"</i>. Nó còn đẻ ra
+    /// những cái tên không phải tiếng Việt ("Nguy thức", "Hỏi hành động").</para>
+    ///
+    /// <para>Cùng một cách chữa với <c>codeLang()</c> bên bộ tách bài: đối chiếu với một
+    /// danh sách đóng. Tên nào không có trong danh sách thì bỏ đi chứ không hiện lên —
+    /// xem <see cref="ParseExplain"/>.</para>
+    /// </summary>
+    public static readonly IReadOnlyList<string> Structures =
+    [
+        "Hiện tại đơn (present simple)",
+        "Hiện tại tiếp diễn (present continuous)",
+        "Hiện tại hoàn thành (present perfect)",
+        "Hiện tại hoàn thành tiếp diễn (present perfect continuous)",
+        "Quá khứ đơn (past simple)",
+        "Quá khứ tiếp diễn (past continuous)",
+        "Quá khứ hoàn thành (past perfect)",
+        "Tương lai đơn (future simple)",
+        "Tương lai gần (be going to)",
+        "Câu điều kiện loại 1 (first conditional)",
+        "Câu điều kiện loại 2 (second conditional)",
+        "Câu điều kiện loại 3 (third conditional)",
+        "Câu bị động (passive voice)",
+        "Câu hỏi Yes/No (yes-no question)",
+        "Câu hỏi Wh- (wh-question)",
+        "Mệnh đề quan hệ (relative clause)",
+        "Động từ khuyết thiếu (modal verb)",
+        "Câu mệnh lệnh (imperative)",
+        "So sánh hơn hoặc nhất (comparative or superlative)",
+        "Động từ nguyên mẫu có to (to-infinitive)",
+        "Danh động từ (gerund)",
+    ];
+
+    /// <summary>
+    /// Lời nhắc cho phần giải thích.
+    ///
+    /// <para>⚠️ <b>MỘT CÂU một lần, không đưa cả đoạn.</b> Dòng trong bài thường có hai ba
+    /// câu khác thì nhau ("I live in Bình Tân district. I’ve lived there since I was a
+    /// child."), mà đòi một tên cấu trúc cho cả đoạn thì chính câu hỏi đã sai. Đo thật:
+    /// đưa cả dòng mất 18-49 giây một lời gọi, đưa một câu thì nhanh hơn hẳn.</para>
+    ///
+    /// <para>⚠️ <b>Tối đa 3 ý, và nói rõ thà ít còn hơn sai.</b> Với "0 đến 4 ý" model lấp
+    /// cho đủ: trong lần đo đầu nó viết <i>"'enjoy' được dùng ở ngôi thứ nhất số nhiều"</i>
+    /// và <i>"động từ 'sleep' mang nghĩa chuyển động tức thời"</i> — hai câu vô nghĩa, sinh
+    /// ra chỉ vì còn chỗ trống phải điền.</para>
+    ///
+    /// <para>⚠️ <b>Câu lệnh "trích nguyên văn" không phải lời khuyên lịch sự</b> — nó là
+    /// thứ làm cho phép đối chiếu ở <see cref="ParseExplain"/> dùng được. Bỏ nó đi thì
+    /// model diễn đạt lại mẩu chữ theo ý nó, phép đối chiếu vứt sạch mọi ý, và tính năng
+    /// trông như model không nói được gì.</para>
+    /// </summary>
+    private static string ExplainPromptFor(AiExplainItem it) =>
+        "Bạn là giáo viên tiếng Anh, giải thích cho một người Việt đang học.\n\n" +
+        $"Câu tiếng Anh: {it.En}\n" +
+        (string.IsNullOrWhiteSpace(it.Vi) ? "" : $"Nghĩa tiếng Việt: {it.Vi}\n") +
+        "\nNói xem câu đó đang dùng ngữ pháp gì:\n" +
+        "- grammar: CHÉP ĐÚNG MỘT dòng trong danh sách dưới đây, không được viết tên khác, " +
+        "không được tự đặt tên. Không dòng nào đúng thì để chuỗi rỗng.\n" +
+        string.Concat(Structures.Select(x => $"    {x}\n")) +
+        "- why: vì sao câu này dùng cấu trúc đó và nó diễn đạt ý gì. TIẾNG VIỆT, tối đa 2 câu.\n" +
+        "- points: TỐI ĐA 3 chỗ đáng chú ý, và chỉ những chỗ bạn CHẮC CHẮN. Thà ít còn hơn " +
+        "sai: không chắc thì bỏ, danh sách rỗng vẫn tốt hơn một ý đoán bừa. Ưu tiên chia " +
+        "thì và dạng động từ, mạo từ, giới từ, cụm từ cố định. Mỗi chỗ gồm:\n" +
+        "  - part: TRÍCH NGUYÊN VĂN một mẩu chữ CÓ THẬT trong câu tiếng Anh ở trên, chép " +
+        "đúng từng chữ. TUYỆT ĐỐI không viết lại, không dịch, không bịa mẩu chữ không có " +
+        "trong câu.\n" +
+        "  - note: giải thích mẩu đó bằng TIẾNG VIỆT, tối đa 2 câu.\n\n" +
+        "Trả về đúng JSON theo schema.";
 
     /// <summary>
     /// Lời nhắc cho một câu.
