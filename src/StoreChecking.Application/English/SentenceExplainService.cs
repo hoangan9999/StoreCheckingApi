@@ -15,6 +15,11 @@ public sealed record ExplainSentenceReply(
     string Why,
     IReadOnlyList<AiExplainPoint> Points,
     int Dropped,
+    /// <summary>Chuỗi mà <see cref="AiExplainPart.At"/> đếm theo. Giao diện phải tô lên CHÍNH nó.</summary>
+    string Src,
+    IReadOnlyList<AiExplainPart> Parts,
+    /// <summary>Số mẩu bị vứt vì nhãn không có trong danh sách, hoặc chữ không có trong câu.</summary>
+    int DroppedParts,
     string Model,
     long Ms);
 
@@ -55,7 +60,10 @@ public sealed class SentenceExplainService(ILocalAi ai)
         var sw = Stopwatch.StartNew();
         var r = await ai.ExplainAsync(new AiExplainItem(en, vi), ct);
 
-        if (r.Grammar.Length == 0 && r.Why.Length == 0 && r.Points.Count == 0)
+        // ⚠️ Câu đã được TÔ VAI cũng là có nói được điều gì, nên nó phải nằm trong phép
+        // kiểm này. Thiếu nó thì một câu tô đủ vai mà không gọi được tên cấu trúc sẽ bị
+        // báo là "model không nói được gì" — nói dối, và mất luôn phần tô.
+        if (r.Grammar.Length == 0 && r.Why.Length == 0 && r.Points.Count == 0 && r.Parts.Count == 0)
         {
             throw new InvalidOperationException(r.Dropped > 0
                 // Vứt sạch mọi ý nghĩa là model đã trích toàn chữ không có trong câu. Nói
@@ -65,6 +73,7 @@ public sealed class SentenceExplainService(ILocalAi ai)
         }
 
         return new ExplainSentenceReply(
-            r.Grammar, r.Formula, r.Why, r.Points, r.Dropped, ai.Model, sw.ElapsedMilliseconds);
+            r.Grammar, r.Formula, r.Why, r.Points, r.Dropped,
+            r.Src, r.Parts, r.DroppedParts, ai.Model, sw.ElapsedMilliseconds);
     }
 }

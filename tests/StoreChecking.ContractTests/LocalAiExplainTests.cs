@@ -199,6 +199,190 @@ public class LocalAiExplainTests
             OllamaAi.ParseExplain(En, Json(OllamaAi.Structures[0].ToUpperInvariant(), "x")).Grammar);
     }
 
+    // ---------- Gán vai ngữ pháp lên câu ----------
+
+    /// <summary>Câu trả lời chỉ có phần gán vai, để test đọc đúng phần đó.</summary>
+    private static string JsonParts(params (string text, string slot)[] parts)
+    {
+        var ps = string.Join(",", parts.Select(p =>
+            $"{{\"text\":{JsonSerializer.Serialize(p.text)},\"slot\":{JsonSerializer.Serialize(p.slot)}}}"));
+        return $"{{\"grammar\":\"\",\"why\":\"x\",\"points\":[],\"parts\":[{ps}]}}";
+    }
+
+    /// <summary>
+    /// Mẩu nào cũng ra CHỈ SỐ trong câu gốc, và cắt đúng chữ đó ra.
+    /// <para>Chỉ số chứ không phải chữ, vì client chỉ việc cắt — xem
+    /// <see cref="AiExplainPart"/>.</para>
+    /// </summary>
+    [Fact]
+    public void Gan_vai_tra_ve_chi_so_cat_dung_chu()
+    {
+        var r = OllamaAi.ParseExplain(En, JsonParts(
+            ("I", "S"), ("have been", "have/has been"), ("working", "V-ing")));
+
+        Assert.Equal(0, r.DroppedParts);
+        Assert.Equal(3, r.Parts.Count);
+        Assert.Equal(En, r.Src);
+
+        foreach (var (p, want) in r.Parts.Zip(new[] { "I", "have been", "working" }))
+        {
+            Assert.Equal(want, En.Substring(p.At, p.Len));
+        }
+        Assert.Equal(["S", "have/has been", "V-ing"], r.Parts.Select(p => p.Slot));
+    }
+
+    /// <summary>
+    /// ⚠️ Nhãn không có trong danh sách đóng thì VỨT mẩu đó, và ĐẾM lại.
+    /// <para>Một nhãn sai tô lên một chữ thì không có gì báo: người học đọc "was" là V2 rồi
+    /// học theo. Đếm lại để màn hình nói ra được là đã bỏ mấy mẩu.</para>
+    /// </summary>
+    [Fact]
+    public void Nhan_khong_co_trong_danh_sach_thi_vut_va_dem()
+    {
+        var r = OllamaAi.ParseExplain(En, JsonParts(
+            ("I", "S"), ("have been", "V5"), ("working", "Nguy thức")));
+
+        Assert.Equal(2, r.DroppedParts);
+        Assert.Equal(["S"], r.Parts.Select(p => p.Slot));
+    }
+
+    /// <summary>Mẩu chữ không có trong câu thì vứt — cùng luật với <c>points</c>.</summary>
+    [Fact]
+    public void Mau_chu_khong_co_trong_cau_thi_vut_va_dem()
+    {
+        var r = OllamaAi.ParseExplain(En, JsonParts(("I", "S"), ("am working", "V-ing")));
+
+        Assert.Equal(1, r.DroppedParts);
+        Assert.Single(r.Parts);
+    }
+
+    /// <summary>
+    /// ⚠️ Cùng một chữ xuất hiện hai lần thì mẩu sau lấy LẦN SAU, không lấy lại lần đầu.
+    /// <para>Đó là cả tác dụng của việc tìm từ chỗ mẩu trước kết thúc: tìm lại từ đầu câu
+    /// thì hai mẩu cùng chồng lên một chữ, và không có cách nào tô ra.</para>
+    /// </summary>
+    [Fact]
+    public void Mau_cung_mot_chu_thi_lay_lan_sau()
+    {
+        const string en = "That is the book that I read.";
+        var r = OllamaAi.ParseExplain(en, JsonParts(("That", "S"), ("that", "who/which/that")));
+
+        Assert.Equal(2, r.Parts.Count);
+        Assert.Equal(0, r.Parts[0].At);
+        Assert.Equal(17, r.Parts[1].At);
+        Assert.Equal("that", en.Substring(r.Parts[1].At, r.Parts[1].Len));
+    }
+
+    /// <summary>Mẩu nằm TRƯỚC mẩu đã lấy thì vứt — không được tô lùi về sau lưng.</summary>
+    [Fact]
+    public void Mau_nam_truoc_mau_truoc_do_thi_vut()
+    {
+        var r = OllamaAi.ParseExplain(En, JsonParts(("working", "V-ing"), ("I", "S")));
+
+        Assert.Equal(1, r.DroppedParts);
+        Assert.Equal(["V-ing"], r.Parts.Select(p => p.Slot));
+    }
+
+    /// <summary>
+    /// ⚠️ Chỉ số phải đếm trên câu GỐC, kể cả khi câu có dấu phẩy và dấu nháy cong.
+    ///
+    /// <para>Đây là chốt giữ <c>Soft</c> khác <c>Flat</c>: Flat bỏ dấu câu và gom khoảng
+    /// trắng nên nó đổi độ dài — dùng Flat để tìm chỗ thì "was" trong câu này ra 25 thay vì
+    /// 26, và mẩu tô ra lệch sang chữ bên cạnh.</para>
+    /// </summary>
+    [Fact]
+    public void Chi_so_dem_tren_cau_goc_ke_ca_khi_co_dau_cau()
+    {
+        const string en = "I\u2019ve lived there, since I was a child.";
+        var r = OllamaAi.ParseExplain(en, JsonParts(("I've", "S"), ("was", "was/were")));
+
+        Assert.Equal(0, r.DroppedParts);
+        Assert.Equal(0, r.Parts[0].At);
+        Assert.Equal(4, r.Parts[0].Len);
+        Assert.Equal("I\u2019ve", en.Substring(0, 4));
+
+        Assert.Equal(26, r.Parts[1].At);
+        Assert.Equal("was", en.Substring(r.Parts[1].At, r.Parts[1].Len));
+    }
+
+    /// <summary>Nhãn gõ liền không khoảng trắng vẫn nhận ra — <c>to+V</c> là <c>to + V</c>.</summary>
+    [Fact]
+    public void Nhan_go_lien_khong_khoang_trang_van_nhan_ra()
+    {
+        const string en = "I want to learn more about it.";
+        var r = OllamaAi.ParseExplain(en, JsonParts(("to learn", "to+V")));
+
+        Assert.Equal("to + V", Assert.Single(r.Parts).Slot);
+    }
+
+    /// <summary>
+    /// ⚠️ Không nhãn nào trùng nhãn khác sau khi bỏ khoảng trắng.
+    /// <para>Trùng thì phép tha khoảng trắng của <see cref="OllamaAi.CanonSlot"/> im lặng
+    /// chọn dòng gặp trước, và một vai bị gán nhãn của vai khác.</para>
+    /// </summary>
+    [Fact]
+    public void Khong_nhan_nao_trung_nhan_khac_khi_bo_khoang_trang()
+    {
+        var tight = OllamaAi.SlotNames
+            .Select(x => new string(x.Where(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant())
+            .ToList();
+
+        Assert.Equal(tight.Count, tight.Distinct().Count());
+    }
+
+    /// <summary>
+    /// ⚠️ Mọi nhãn vai phải CÓ MẶT trong ít nhất một công thức.
+    ///
+    /// <para>Đó là thứ nối cái tô trên câu với công thức in ngay bên trên nó: một nhãn
+    /// không nằm trong công thức nào là một ký hiệu người học không biết dò vào đâu.</para>
+    /// </summary>
+    [Fact]
+    public void Moi_nhan_vai_deu_co_mat_trong_mot_cong_thuc()
+    {
+        var formulas = OllamaAi.Structures.Select(OllamaAi.FormulaFor).ToList();
+
+        foreach (var slot in OllamaAi.SlotNames)
+        {
+            Assert.True(
+                formulas.Any(f => f.Contains(slot, StringComparison.OrdinalIgnoreCase)),
+                $"nhãn \"{slot}\" không có trong công thức nào");
+        }
+    }
+
+    /// <summary>
+    /// Nghĩa của nhãn lấy từ bảng, và nhãn lạ thì KHÔNG đoán nghĩa — giống
+    /// <see cref="OllamaAi.FormulaFor"/>.
+    /// </summary>
+    [Fact]
+    public void Nghia_cua_nhan_lay_tu_bang_nhan_la_thi_khong_doan()
+    {
+        var r = OllamaAi.ParseExplain(En, JsonParts(("I", "s")));
+
+        var p = Assert.Single(r.Parts);
+        Assert.Equal("S", p.Slot);
+        Assert.Equal(OllamaAi.GlossFor("S"), p.Gloss);
+        Assert.NotEmpty(p.Gloss);
+
+        Assert.Equal("", OllamaAi.GlossFor("V5"));
+        Assert.Equal("", OllamaAi.GlossFor(""));
+    }
+
+    /// <summary>
+    /// ⚠️ Chỉ tô được vai mà không gọi được tên cấu trúc thì VẪN trả về, không báo
+    /// "model không nói được gì". Câu đã tô là đã nói được điều gì.
+    /// </summary>
+    [Fact]
+    public async Task Chi_co_phan_to_vai_thi_van_tra_ve()
+    {
+        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult(
+            "", "", "", [], 0, En, [new AiExplainPart(0, 1, "S", "chủ ngữ")], 0)));
+
+        var r = await svc.ExplainAsync(En, "", CancellationToken.None);
+
+        Assert.Single(r.Parts);
+        Assert.Equal(En, r.Src);
+    }
+
     // ---------- Tầng Application ----------
 
     /// <summary>
@@ -209,7 +393,7 @@ public class LocalAiExplainTests
     [Fact]
     public async Task Model_khong_noi_gi_thi_nem_loi()
     {
-        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", "", [], 0)));
+        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", "", [], 0, "", [], 0)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => svc.ExplainAsync(En, "", CancellationToken.None));
@@ -224,7 +408,7 @@ public class LocalAiExplainTests
     [Fact]
     public async Task Vut_sach_moi_y_thi_noi_dung_ly_do()
     {
-        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", "", [], 3)));
+        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", "", [], 3, "", [], 0)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => svc.ExplainAsync(En, "", CancellationToken.None));
@@ -237,7 +421,7 @@ public class LocalAiExplainTests
     public async Task Chi_co_ten_cau_truc_van_tra_ve_duoc()
     {
         var svc = new SentenceExplainService(
-            new FakeAi(new AiExplainResult("Thì hiện tại đơn", "", "", [], 0)));
+            new FakeAi(new AiExplainResult("Thì hiện tại đơn", "", "", [], 0, "", [], 0)));
 
         var reply = await svc.ExplainAsync(En, "", CancellationToken.None);
 
@@ -249,7 +433,7 @@ public class LocalAiExplainTests
     [Fact]
     public async Task Nghia_tieng_viet_duoc_chuyen_toi_model()
     {
-        var fake = new FakeAi(new AiExplainResult("x", "", "y", [], 0));
+        var fake = new FakeAi(new AiExplainResult("x", "", "y", [], 0, "", [], 0));
         var svc = new SentenceExplainService(fake);
 
         await svc.ExplainAsync(En, "Tôi đã làm ở đây ba năm.", CancellationToken.None);

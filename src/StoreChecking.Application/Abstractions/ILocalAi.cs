@@ -29,7 +29,24 @@ public sealed record AiExplainPoint(string Part, string Note);
 /// giao diện nói ra, vì một con số im lặng ở đây là dấu hiệu chất lượng bị giấu đi.
 /// </param>
 public sealed record AiExplainResult(
-    string Grammar, string Formula, string Why, IReadOnlyList<AiExplainPoint> Points, int Dropped);
+    string Grammar, string Formula, string Why, IReadOnlyList<AiExplainPoint> Points, int Dropped,
+    string Src, IReadOnlyList<AiExplainPart> Parts, int DroppedParts);
+
+/// <summary>
+/// Một mẩu của câu đã được gán vai ngữ pháp, để TÔ LÊN chính câu đó.
+///
+/// <para>⚠️ <b><paramref name="At"/> và <paramref name="Len"/> là chỉ số trong
+/// <see cref="AiExplainResult.Src"/></b>, không phải trong câu người gọi gửi đi. Máy chủ
+/// tìm chỗ MỘT LẦN rồi trả về chỉ số, vì phép tìm có tha dấu nháy cong — client tự tìm lại
+/// bằng phép so thẳng thì có thể trượt, hoặc bắt đúng chữ đó ở một lần xuất hiện khác, mà
+/// cả hai đều không để lại dấu vết nào.</para>
+///
+/// <para>Các mẩu đi từ trái sang phải và KHÔNG chồng lên nhau — đó là thứ làm cho việc tô
+/// lên câu dựng được bằng một vòng lặp.</para>
+/// </summary>
+/// <param name="Slot">Nhãn vai, lấy từ một danh sách ĐÓNG. Ví dụ <c>S</c>, <c>V2/V-ed</c>.</param>
+/// <param name="Gloss">Nhãn đó nghĩa là gì, bằng tiếng Việt. Cũng lấy từ bảng, không từ model.</param>
+public sealed record AiExplainPart(int At, int Len, string Slot, string Gloss);
 
 /// <summary>Máy đọc được hay không, và bằng model nào.</summary>
 /// <param name="Reachable">Gọi tới được máy chủ model.</param>

@@ -189,13 +189,23 @@ public sealed class OllamaAi(
                     required = new[] { "part", "note" },
                 },
             },
+            parts = new
+            {
+                type = "array",
+                items = new
+                {
+                    type = "object",
+                    properties = new { text = new { type = "string" }, slot = new { type = "string" } },
+                    required = new[] { "text", "slot" },
+                },
+            },
         },
-        required = new[] { "grammar", "why", "points" },
+        required = new[] { "grammar", "why", "points", "parts" },
     };
 
     public async Task<AiExplainResult> ExplainAsync(AiExplainItem item, CancellationToken ct = default)
     {
-        var content = await ChatAsync(ExplainPromptFor(item), ExplainSchema, 500, "giải thích ngữ pháp", ct);
+        var content = await ChatAsync(ExplainPromptFor(item), ExplainSchema, 700, "giải thích ngữ pháp", ct);
         return ParseExplain(item.En, content);
     }
 
@@ -275,6 +285,7 @@ public sealed class OllamaAi(
         // trúc phải hiện ra cùng một chuỗi, dù model viết hoa viết thường kiểu gì.
         var said = (r.TryGetProperty("grammar", out var g) ? g.GetString() ?? "" : "").Trim();
         var grammar = Canon(said);
+        var (parts, droppedParts) = ParseParts(en, r);
 
         return new AiExplainResult(
             grammar,
@@ -282,7 +293,82 @@ public sealed class OllamaAi(
             FormulaFor(grammar),
             (r.TryGetProperty("why", out var w) ? w.GetString() ?? "" : "").Trim(),
             kept,
-            dropped);
+            dropped,
+            en,
+            parts,
+            droppedParts);
+    }
+
+    /// <summary>
+    /// Đọc phần gán vai, và VỨT mẩu nào nhãn không có trong danh sách hoặc chữ không có
+    /// trong câu. Trả về chỉ số trong <paramref name="en"/>.
+    ///
+    /// <para>⚠️ <b>Mỗi mẩu phải nằm SAU mẩu trước</b> — tìm từ chỗ mẩu trước kết thúc, chứ
+    /// không tìm từ đầu câu. Nhờ vậy vừa đúng thứ tự vừa không chồng nhau, mà cả hai đều
+    /// cần: hai mẩu chồng nhau thì không có cách nào tô lên câu, còn tìm từ đầu câu thì
+    /// hai mẩu cùng chữ ("that") đều trỏ về lần xuất hiện đầu.</para>
+    ///
+    /// <para>⚠️ <b>Dùng <see cref="Soft"/>, KHÔNG dùng <see cref="Flat"/>.</b> Flat gom
+    /// khoảng trắng và bỏ dấu câu nên nó ĐỔI ĐỘ DÀI chuỗi, mà đổi độ dài thì chỉ số tìm
+    /// được không còn trỏ đúng chỗ trong câu gốc — mẩu tô ra sẽ lệch sang chữ bên cạnh.
+    /// Có test với câu có dấu phẩy và dấu nháy cong.</para>
+    /// </summary>
+    private static (IReadOnlyList<AiExplainPart>, int) ParseParts(string en, JsonElement r)
+    {
+        var kept = new List<AiExplainPart>();
+        var dropped = 0;
+
+        if (!r.TryGetProperty("parts", out var arr) || arr.ValueKind != JsonValueKind.Array)
+            return (kept, dropped);
+
+        var soft = Soft(en);
+        var from = 0;
+
+        foreach (var p in arr.EnumerateArray())
+        {
+            var text = (p.TryGetProperty("text", out var tx) ? tx.GetString() ?? "" : "").Trim();
+            var slot = CanonSlot(p.TryGetProperty("slot", out var sl) ? sl.GetString() : null);
+
+            // ⚠️ Nhãn không có trong danh sách đóng thì VỨT, không hiện ra. Cùng lý do với
+            // tên cấu trúc: một nhãn sai tô lên chữ là thứ người học nhìn rồi học theo, và
+            // không có gì báo. Đo thật trên model 4B với lời nhắc mở: nó bịa cả "Nguy thức".
+            if (text.Length == 0 || slot.Length == 0)
+            {
+                dropped++;
+                continue;
+            }
+
+            var at = from <= soft.Length
+                ? soft.IndexOf(Soft(text), from, StringComparison.Ordinal)
+                : -1;
+            if (at < 0)
+            {
+                dropped++;
+                continue;
+            }
+
+            kept.Add(new AiExplainPart(at, text.Length, slot, GlossFor(slot)));
+            from = at + text.Length;
+        }
+
+        return (kept, dropped);
+    }
+
+    /// <summary>
+    /// Dạng để TÌM CHỖ: hạ chữ thường và gom dấu nháy cong về dấu nháy thẳng, <b>giữ nguyên
+    /// độ dài</b> — mỗi ký tự vào một ký tự ra.
+    ///
+    /// <para>Khác <see cref="Flat"/> ở đúng chỗ đó, và đó là cả lý do nó tồn tại: Flat dùng
+    /// để trả lời "mẩu này có trong câu không", còn Soft dùng để trả lời "ở chỗ nào".</para>
+    /// </summary>
+    private static string Soft(string? s)
+    {
+        var sb = new StringBuilder((s ?? "").Length);
+        foreach (var ch in s ?? "")
+        {
+            sb.Append(ch == '\u2019' ? '\'' : char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
     }
 
     /// <summary>
@@ -385,6 +471,110 @@ public sealed class OllamaAi(
         return "";
     }
 
+
+    /// <summary>
+    /// Vai ngữ pháp mà model được phép gán cho một mẩu chữ, kèm nghĩa của nhãn.
+    ///
+    /// <para>⚠️ <b>Danh sách ĐÓNG, đúng một lý do với <see cref="Structures"/>:</b> một nhãn
+    /// gán sai lên một chữ thì KHÔNG CÓ GÌ BÁO — người học đọc "was" là V2 rồi học theo, và
+    /// chỉ biết rất lâu sau. Nhãn nào không có trong danh sách này thì vứt cả mẩu đó, và
+    /// đếm lại để màn hình nói ra. Đo thật trên model 4B với lời nhắc mở: nó bịa ra được cả
+    /// những cái tên không phải tên ngữ pháp nào.</para>
+    ///
+    /// <para>⚠️ <b>Mọi nhãn ở đây phải CÓ MẶT trong ít nhất một công thức</b> ở
+    /// <see cref="Grammar"/>. Đó là thứ nối cái tô trên câu với công thức in ngay bên trên:
+    /// một nhãn không nằm trong công thức nào là một ký hiệu người học không biết dò vào
+    /// đâu. Có test.</para>
+    ///
+    /// <para>⚠️ <b>Vì sao KHÔNG lọc theo công thức của riêng cấu trúc đã chọn</b> — nghe
+    /// chặt hơn nhưng sai hướng: công thức của hiện tại tiếp diễn viết <c>am/is/are</c> chứ
+    /// không viết <c>be</c>, nên lọc như vậy sẽ vứt nhãn <c>be</c> model gán cho chữ "is" —
+    /// một nhãn ĐÚNG bị vứt. Vứt nhãn đúng là hỏng về phía làm tính năng trông như không
+    /// chạy, mà đó là hướng hỏng tệ hơn ở đây: danh sách gộp thì mỗi nhãn vẫn là một ký
+    /// hiệu CÓ THẬT, chỉ là người học dò nó qua bảng nghĩa in bên dưới.</para>
+    /// </summary>
+    private static readonly (string Slot, string Gloss)[] Slots =
+    [
+        ("S", "chủ ngữ — ai hoặc cái gì"),
+        ("V", "động từ, dạng nguyên thể"),
+        ("O", "tân ngữ — chịu tác động của động từ"),
+        ("N", "danh từ được bổ nghĩa"),
+        ("V(s/es)", "động từ chia theo chủ ngữ số ít"),
+        ("V2/V-ed", "động từ ở dạng quá khứ"),
+        ("V3/V-ed", "động từ ở dạng phân từ hai"),
+        ("V-ing", "động từ thêm -ing"),
+        ("be", "động từ to be"),
+        ("am/is/are", "to be ở hiện tại"),
+        ("was/were", "to be ở quá khứ"),
+        ("have/has", "trợ động từ have của thì hoàn thành"),
+        ("have/has been", "have/has + been của hoàn thành tiếp diễn"),
+        ("had", "trợ động từ had của quá khứ hoàn thành"),
+        ("do/does/did", "trợ động từ do, dùng cho câu hỏi và câu phủ định"),
+        ("will", "trợ động từ của tương lai"),
+        ("would", "trợ động từ của điều kiện và lời nói lịch sự"),
+        ("modal", "động từ khuyết thiếu: can, could, may, might, must, should"),
+        ("going to", "sắp làm gì — dự định đã có"),
+        ("to + V", "động từ nguyên mẫu có to"),
+        ("not", "từ phủ định"),
+        ("If", "liên từ mở mệnh đề điều kiện"),
+        ("than", "từ nối của so sánh hơn"),
+        ("by", "giới từ chỉ người làm, trong câu bị động"),
+        ("Wh-", "từ hỏi: what, where, when, why, who, how"),
+        ("who/which/that", "đại từ quan hệ"),
+        ("adj-er", "tính từ ngắn, dạng so sánh hơn"),
+        ("more adj", "tính từ dài, dạng so sánh hơn"),
+        ("the adj-est", "tính từ ngắn, dạng so sánh nhất"),
+        ("the most adj", "tính từ dài, dạng so sánh nhất"),
+    ];
+
+    /// <summary>Tên của các vai, đúng thứ tự trong <see cref="Slots"/>. Lời nhắc liệt kê nó ra.</summary>
+    public static readonly IReadOnlyList<string> SlotNames = Slots.Select(x => x.Slot).ToArray();
+
+    /// <summary>
+    /// Đưa nhãn model nói về ĐÚNG một dòng trong <see cref="Slots"/>, hoặc chuỗi rỗng.
+    ///
+    /// <para>Tha hoa thường và tha khoảng trắng (<c>to+V</c>, <c>to + V</c>, <c>TO  +  V</c>
+    /// là một). Không tha gì khác: mọi đường ra vẫn là một nhãn CÓ THẬT trong danh sách, nên
+    /// model không có cách nào bịa ra một vai mới. Có test là không nhãn nào trùng nhãn khác
+    /// sau khi bỏ khoảng trắng — trùng thì phép tha này im lặng chọn dòng gặp trước.</para>
+    /// </summary>
+    public static string CanonSlot(string? said)
+    {
+        var s = Tight(said);
+        if (s.Length == 0) return "";
+
+        foreach (var x in Slots)
+        {
+            if (Tight(x.Slot) == s) return x.Slot;
+        }
+        return "";
+    }
+
+    /// <summary>
+    /// Nhãn đó nghĩa là gì. Nhãn không có trong danh sách thì trả về chuỗi rỗng —
+    /// <b>không đoán</b>, giống <see cref="FormulaFor"/>.
+    /// </summary>
+    public static string GlossFor(string? slot)
+    {
+        var s = (slot ?? "").Trim();
+        foreach (var x in Slots)
+        {
+            if (x.Slot.Equals(s, StringComparison.OrdinalIgnoreCase)) return x.Gloss;
+        }
+        return "";
+    }
+
+    /// <summary>Hạ chữ thường và bỏ sạch khoảng trắng — chỉ để đối chiếu nhãn vai.</summary>
+    private static string Tight(string? s)
+    {
+        var sb = new StringBuilder((s ?? "").Length);
+        foreach (var ch in s ?? "")
+        {
+            if (!char.IsWhiteSpace(ch)) sb.Append(char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
+    }
+
     /// <summary>
     /// Lời nhắc cho phần giải thích.
     ///
@@ -433,8 +623,16 @@ public sealed class OllamaAi(
         "  - part: TRÍCH NGUYÊN VĂN một mẩu chữ CÓ THẬT trong câu tiếng Anh ở trên, chép " +
         "đúng từng chữ. TUYỆT ĐỐI không viết lại, không dịch, không bịa mẩu chữ không có " +
         "trong câu.\n" +
-        "  - note: giải thích mẩu đó bằng TIẾNG VIỆT, tối đa 2 câu.\n\n" +
-        "Trả về đúng JSON theo schema.";
+        "  - note: giải thích mẩu đó bằng TIẾNG VIỆT, tối đa 2 câu.\n" +
+        "- parts: gán vai ngữ pháp cho các mẩu chữ của câu, để TÔ LÊN câu. Chỉ gán những " +
+        "mẩu thuộc công thức của cấu trúc bạn chọn ở trên — không cần gán hết câu, mẩu nào " +
+        "không chắc thì bỏ. Các mẩu phải đi TỪ TRÁI SANG PHẢI và không chồng lên nhau. " +
+        "Mỗi mẩu gồm:\n" +
+        "  - text: TRÍCH NGUYÊN VĂN một mẩu chữ liền nhau CÓ THẬT trong câu tiếng Anh ở " +
+        "trên, chép đúng từng chữ. TUYỆT ĐỐI không viết lại, không chia lại động từ.\n" +
+        "  - slot: CHÉP ĐÚNG MỘT nhãn trong danh sách dưới đây, không được tự đặt nhãn khác:\n" +
+        string.Concat(SlotNames.Select(x => $"      {x}\n")) +
+        "\nTrả về đúng JSON theo schema.";
 
     /// <summary>
     /// Lời nhắc cho một câu.

@@ -41,7 +41,7 @@ public class LocalAiGradeTests
         {
             Calls++;
             return Task.FromResult(OnExplain is null
-                ? new AiExplainResult("Thì hiện tại đơn (present simple)", "", "Việc thường ngày.", [], 0)
+                ? new AiExplainResult("Thì hiện tại đơn (present simple)", "", "Việc thường ngày.", [], 0, "", [], 0)
                 : OnExplain(item));
         }
     }
