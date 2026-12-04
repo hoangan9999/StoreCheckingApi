@@ -67,10 +67,20 @@ public sealed class KokoroVoice(
 
         var payload = new { text, voice, speed = speed > 0 ? speed : options.Speed };
 
+        // ⚠️ **`StringContent`, KHÔNG phải `PostAsJsonAsync`.** `JsonContent` không biết
+        // trước độ dài nên HttpClient gửi `Transfer-Encoding: chunked`, mà
+        // `http.server` của Python chỉ đọc đúng `Content-Length` — thân request tới tay
+        // máy đọc là **RỖNG**, và nó trả về "khong co cau nao de doc". Hỏng kiểu đó nhìn
+        // như lỗi của app chứ không như lỗi truyền tin. Đã dính thật, và chỉ lộ ra khi
+        // chạy qua máy đọc THẬT: một máy chủ giả bằng Kestrel đọc chunked bình thường nên
+        // nó không bao giờ thấy.
+        var body = new StringContent(
+            JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
         HttpResponseMessage res;
         try
         {
-            res = await client.PostAsJsonAsync(At("speak"), payload, ct);
+            res = await client.PostAsync(At("speak"), body, ct);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {

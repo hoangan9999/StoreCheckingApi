@@ -119,6 +119,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {'error': 'khong co duong nay'})
             return
 
+        # http.server KHONG doc duoc Transfer-Encoding: chunked — no chi doc Content-Length.
+        # Khong noi ra thi than request thanh rong, va loi bao ra la "khong co cau nao de
+        # doc": nhin nhu loi cua app chu khong nhu loi truyen tin. Da dinh that mot lan,
+        # vi HttpClient cua .NET gui chunked khi dung JsonContent.
+        if 'chunked' in (self.headers.get('Transfer-Encoding') or '').lower():
+            self._json(400, {'error': 'gui chunked thi may chu nay khong doc duoc than '
+                                      'request — dat Content-Length di'})
+            return
+
         try:
             n = int(self.headers.get('Content-Length') or 0)
             body = json.loads(self.rfile.read(n) or b'{}')

@@ -1623,10 +1623,38 @@ một mức chặn vào là 1 đỏ.
 chọn; một lần trả `null` là chỗ đó ném lỗi ngay khi mở bài, mà lỗi đó chỉ xảy ra trên máy
 chưa bật máy đọc — đúng cái máy mà người viết code không ngồi trước. Có test; phá ra 1 đỏ.
 
+### ⚠️ `StringContent`, KHÔNG phải `PostAsJsonAsync` — gửi chunked là câu tới tay model RỖNG
+
+`JsonContent` không biết trước độ dài nên `HttpClient` gửi `Transfer-Encoding: chunked`, mà
+`http.server` của Python **chỉ đọc đúng `Content-Length`**. Thân request tới tay máy đọc là
+rỗng, và nó trả về `khong co cau nao de doc` — nhìn như lỗi của app chứ không như lỗi truyền
+tin, nên là loại hỏng mất nhiều thời gian nhất để lần ra.
+
+⚠️ **Lỗi này chỉ lộ ra khi chạy qua máy đọc THẬT.** Đo thật bằng cách thử phá (đổi lại
+thành `PostAsJsonAsync`):
+
+| Bộ test | Kết quả |
+|---|---|
+| `EnglishVoiceRealModelTests` (máy đọc thật) | **2 đỏ** |
+| `EnglishVoiceLiveTests` (máy đọc giả bằng Kestrel) | **0 đỏ — xanh hết** |
+
+Kestrel đọc chunked bình thường nên máy chủ giả **không bao giờ** thấy. Đây là lý do có cả
+hai lớp test, không phải một.
+
+Máy chủ đọc nay cũng **nói thẳng ra** khi gặp `Transfer-Encoding: chunked` (400 kèm "đặt
+Content-Length đi") thay vì im lặng đọc ra thân rỗng.
+
 ### Đo thật
 
-**324/324** contract test trên PostgreSQL thật (thêm 11: 6 cho trạng thái "chưa bật", 5
-cho `EnglishVoiceLiveTests`).
+**326/326** contract test trên PostgreSQL thật (thêm 13: 6 cho trạng thái "chưa bật", 5
+cho `EnglishVoiceLiveTests`, 2 cho `EnglishVoiceRealModelTests`).
+
+⚠️ **`[VoiceFact]` tự bỏ qua khi không có máy đọc nào đang chạy** — cùng luật với
+`[DbFact]`: không có phép bỏ qua này thì cả bộ test đỏ trên CI và trên mọi máy chưa dựng
+Kokoro, mà một lần đỏ như vậy nghĩa là hai chuyện hoàn toàn khác nhau. Đã kiểm cả hai
+nhánh: máy đọc chạy → **2 passed**; tắt máy đọc → **2 skipped**, không đỏ. Nó hỏi
+**một lần** cho cả lần chạy (`Lazy`), vì mỗi test một lần hỏi là mỗi test một lần chờ hết
+hạn trên máy không có máy đọc.
 
 ⚠️ **`EnglishVoiceLiveTests` dựng một máy chủ đọc GIẢ bằng Kestrel trên cổng loopback tự
 chọn**, rồi trỏ `KokoroOptions` vào đó qua `WithWebHostBuilder`. Phải có lớp này vì hai
@@ -1638,10 +1666,15 @@ chốt quan trọng nhất của đường ống — "thân không phải WAV" v
 coi `ok:false` là gọi tới được, kiểm cấu hình trước thân request, API tự đặt thêm mức chặn
 độ dài, và trả `voices: null` khi rỗng.
 
-Chưa đo được: lời gọi thật từ **container thật** tới **máy đọc thật** qua endpoint này —
-nó đứng sau đăng nhập nên cần token của người dùng. Phần đã đo là hai nửa của chính đường
-đó: controller + `KokoroVoice` qua HTTP thật (contract test), và container → máy đọc thật
-(curl từ trong container, bảng số ở trên).
+Đã đo qua **model thật**: controller → `KokoroVoice` → Kokoro đang chạy, ra WAV thật
+(`RIFF`/`WAVE`, 24 kHz, 1 kênh, 16 bit, >20 KB) kèm `X-Tts-Voice` và `X-Tts-Ms` > 0; và một
+tên giọng **có thật trong model nhưng là tiếng Nhật** (`jf_alpha`) bị **từ chối** đúng như
+luật danh sách đóng.
+
+Chưa đo được đúng một mắt: lời gọi từ **container đang chạy** (chứ không phải host test)
+tới máy đọc, qua endpoint này — nó đứng sau đăng nhập nên cần token của người dùng. Hai nửa
+của chính mắt đó thì đã đo: controller + `KokoroVoice` + model thật (ngay trên), và
+container → máy đọc thật (curl từ trong container, bảng số ở trên).
 
 ## Việc chưa xong, không thuộc giai đoạn nào
 
