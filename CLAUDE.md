@@ -1572,6 +1572,11 @@ thì nó trả lời", mà một lối tắt nữa là một thứ nữa để q
 
 - ⚠️ **Hỏi `/health`, đừng tìm tiến trình python.** Một tiến trình còn sống mà model chưa
   nạp xong thì chưa đọc được, và "có tiến trình" sẽ gọi đó là bình thường.
+  Thêm một lý do nữa, đo thật: **một máy đọc hiện ra thành HAI tiến trình python**, vì
+  `C:/Packing/tts/Scripts/python.exe` chỉ là shim của venv, nó chạy tiếp
+  `C:/Python312/python.exe` (tiến trình con) và chính con mới giữ cổng 5055 cùng ~550MB
+  model. Nhìn danh sách tiến trình thì tưởng có hai máy chủ đang tranh cổng; tắt "cái dư"
+  là tắt luôn máy đọc. Kiểm cha-con bằng `ParentProcessId` trước khi tắt bất cứ cái nào.
 - ⚠️ **Hỏng ở phần máy đọc KHÔNG được chạm tới phần container** (try/catch riêng trong vòng
   lặp). App còn giọng của máy để lùi về nên không đọc được là chuyện nhỏ; API chết là cả
   app chết.
