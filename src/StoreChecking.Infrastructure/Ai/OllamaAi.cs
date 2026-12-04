@@ -387,6 +387,9 @@ public sealed class OllamaAi(
         "hỏi, bị động, điều kiện, mệnh đề quan hệ, danh động từ, nguyên mẫu có to, mệnh " +
         "lệnh, so sánh, động từ khuyết thiếu) thì chọn DẠNG CÂU, rồi nói cái thì ở mục why. " +
         "Cái thì là cái ít nói lên điều gì hơn trong hai cái cùng đúng.\n" +
+        "  Câu kết thúc bằng dấu ? thì KHÔNG BAO GIỜ chọn một cái thì: mở đầu bằng từ hỏi " +
+        "(what, where, when, why, who, how...) thì chọn câu hỏi Wh-, còn lại chọn câu hỏi " +
+        "Yes/No — trừ khi một dạng câu khác (bị động, điều kiện...) mới là cái đáng nói.\n" +
         "- why: vì sao câu này dùng cấu trúc đó và nó diễn đạt ý gì. TIẾNG VIỆT, tối đa 2 câu.\n" +
         "- points: TỐI ĐA 3 chỗ đáng chú ý, và chỉ những chỗ bạn CHẮC CHẮN. Thà ít còn hơn " +
         "sai: không chắc thì bỏ, danh sách rỗng vẫn tốt hơn một ý đoán bừa. Ưu tiên chia " +
