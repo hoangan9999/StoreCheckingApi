@@ -119,9 +119,20 @@ var ai = new StoreChecking.Infrastructure.Ai.AiOptions
     MaxItems = builder.Configuration.GetValue("Ai:MaxItems", 12),
 };
 
+// Giọng đọc tiếng Anh chạy tại máy. Thiếu Kokoro__Url thì phần đó tắt và app tự lùi về
+// giọng của máy (hoặc Gemini TTS), y như trước.
+//
+// ⚠️ Đây KHÔNG phải `Media:TtsUrl` ở trên — cái đó là giọng Adam, giọng TIẾNG VIỆT.
+var englishVoice = new StoreChecking.Infrastructure.Ai.KokoroOptions
+{
+    Url = builder.Configuration["Kokoro:Url"] ?? "",
+    CallTimeoutMs = builder.Configuration.GetValue("Kokoro:CallTimeoutMs", 15_000),
+    Speed = builder.Configuration.GetValue("Kokoro:Speed", 0.95),
+};
+
 builder.Services.AddInfrastructure(
     connString, TimeSpan.FromSeconds(Math.Max(warmupSeconds, 0)), mediaRoot, geminiKey, ttsUrl,
-    facebook, ai);
+    facebook, ai, englishVoice);
 builder.Services.AddSingleton<LastRequestClock>();
 
 builder.Services.AddControllers();

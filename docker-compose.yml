@@ -143,6 +143,24 @@ services:
       # mot cau. Phai nho hon han cho cua client (90s) de phan da cham duoc con kip ve.
       Ai__DeadlineMs: ${AI_DEADLINE_MS:-60000}
 
+      # ---------- Giọng đọc tiếng Anh bằng model chạy TẠI MÁY ----------
+      # Kokoro, qua tools/kokoro-server.py chạy ngoài Docker. Để trống thì phần này tắt và
+      # app lùi về Gemini TTS / giọng của máy, y như trước.
+      #
+      # ⚠️ ĐÂY KHÔNG PHẢI Media__TtsUrl ở trên. Cái đó cổng 5050 là giọng Adam — bản clone
+      # giọng TIẾNG VIỆT dựng cho video marketing. Đọc câu tiếng Anh bằng nó thì chữ được
+      # phát âm theo luật tiếng Việt, nghe méo; đã thử và hỏng đúng vậy một lần.
+      #
+      # ⚠️ Cũng để 127.0.0.1 ở phía máy chủ đọc, cùng lý do đã ghi cho Ai__Url.
+      #
+      # Vì sao có nó khi đã có Gemini TTS: bậc miễn phí của Gemini chỉ cho 20 đoạn tiếng
+      # MỖI NGÀY (10 lượt/ngày cho mỗi model, đo 2026-12-04) — đúng bằng một bài học 20
+      # dòng. Kokoro tại máy không có hạn mức, và đo thật thì mỗi câu ~0,7-1,2s (2,6-2,9
+      # lần nhanh hơn thực) nên sinh tiếng NGAY TRONG LÚC đọc cả bài được.
+      Kokoro__Url: ${KOKORO_URL:-http://host.docker.internal:5055/}
+      # 0.95 khớp RATE của giọng máy bên app và mức nhịp đã chọn cho Gemini.
+      Kokoro__Speed: ${KOKORO_SPEED:-0.95}
+
       # ---------- Đăng video lên Fanpage ----------
       # Video dựng xong là tự đăng. Thiếu hai biến đầu thì bỏ qua phần đăng, video vẫn
       # dựng bình thường. Cùng cặp khoá mà hàm trên Vercel đang dùng.

@@ -15,7 +15,8 @@ public sealed class EnglishController(
     EnglishService english,
     ILocalAi localAi,
     DrillGradeService drill,
-    SentenceExplainService explain) : ControllerBase
+    SentenceExplainService explain,
+    IEnglishVoice voice) : ControllerBase
 {
     // ---------- Saved vocabulary ----------
 
@@ -258,4 +259,68 @@ public sealed class EnglishController(
             return StatusCode(502, new { error = ex.Message });
         }
     }
+
+    // ---------- Giọng đọc tiếng Anh bằng model chạy TẠI MÁY ----------
+
+    /// <summary>Máy đọc tại máy có dùng được không, và có những giọng nào.</summary>
+    /// <remarks>
+    /// ⚠️ Không bao giờ trả lỗi — cùng luật với <see cref="AiStatus"/>: "không gọi tới được"
+    /// là một câu trả lời hợp lệ, và client còn giọng của máy để lùi về.
+    ///
+    /// Danh sách giọng đi theo câu trả lời này thay vì nằm cứng ở client: giọng là thứ của
+    /// model, nên một bản model khác là một danh sách khác. Client bày ra đúng cái đang có.
+    /// </remarks>
+    [HttpGet("voice")]
+    public async Task<IActionResult> VoiceStatus(CancellationToken ct)
+    {
+        var st = await voice.ProbeAsync(ct);
+        return Ok(new
+        {
+            configured = voice.Configured,
+            reachable = st.Reachable,
+            model = st.Model,
+            voices = st.Voices,
+            detail = st.Detail,
+        });
+    }
+
+    /// <summary>Đọc một câu thành tiếng. Trả về byte của file WAV.</summary>
+    /// <remarks>
+    /// ⚠️ <b>Trả BYTE audio, không trả base64 trong JSON</b> — cùng lý do đã ghi cho
+    /// <c>api/speak.js</c> bên app: base64 phình 33% cho một thứ chỉ để phát ra loa. Lỗi thì
+    /// mới trả JSON, client phân biệt bằng <c>Content-Type</c>.
+    ///
+    /// ⚠️ <b>Không kiểm độ dài câu ở đây.</b> Máy chủ đọc đã có mức chặn của chính nó, và
+    /// nó mới là bên biết model chịu được bao nhiêu. Đặt thêm một con số ở đây là hai mức
+    /// chặn cho cùng một việc, rồi hai câu báo lỗi khác nhau cho cùng một nguyên nhân.
+    /// </remarks>
+    [HttpPost("voice/speak")]
+    public async Task<IActionResult> VoiceSpeak(
+        [FromBody] SpeakSentenceRequest? body, CancellationToken ct)
+    {
+        // Kiểm thân request TRƯỚC khi nhìn tới cấu hình — cùng lý do với ai/grade.
+        var text = (body?.Text ?? "").Trim();
+        if (text.Length == 0) return BadRequest(new { error = "Chưa có câu nào để đọc." });
+
+        if (!voice.Configured)
+            return StatusCode(503, new { error = "Máy chủ chưa bật giọng đọc tại máy (thiếu Kokoro__Url)." });
+
+        try
+        {
+            var clip = await voice.SpeakAsync(text, (body?.Voice ?? "").Trim(), body?.Speed ?? 0, ct);
+            Response.Headers["X-Tts-Voice"] = clip.Voice;
+            Response.Headers["X-Tts-Ms"] = clip.Ms.ToString();
+            return File(clip.Wav, "audio/wav");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(502, new { error = ex.Message });
+        }
+    }
 }
+
+/// <summary>Một câu cần đọc.</summary>
+/// <param name="Text">Câu tiếng Anh. Rỗng thì trả 400.</param>
+/// <param name="Voice">Tên giọng. Để trống thì máy chủ đọc dùng giọng mặc định của nó.</param>
+/// <param name="Speed">Nhanh chậm. 0 hoặc thiếu thì lấy mức đã đặt ở máy chủ.</param>
+public sealed record SpeakSentenceRequest(string? Text, string? Voice, double? Speed);

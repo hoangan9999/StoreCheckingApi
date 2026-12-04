@@ -39,6 +39,12 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 $root = Split-Path -Parent $PSScriptRoot
 
+# Python của máy đọc tiếng Anh. Môi trường riêng chứ không phải Python hệ thống: cài
+# kokoro-onnx vào Python hệ thống đã hỏng thật ở đây (không thay nổi f2py.exe của numpy
+# nếu không có quyền quản trị).
+$script:VoicePython = $env:KOKORO_PYTHON
+if (-not $script:VoicePython) { $script:VoicePython = 'C:\Packing\tts\Scripts\python.exe' }
+
 function Write-Line([string]$text, [switch]$Always) {
     $line = "{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $text
     if ($Always -or -not $Quiet) { Write-Host $line }
@@ -80,6 +86,42 @@ function Invoke-DailyBackup {
         Write-Line "Sao lưu xong." -Always
     } else {
         Write-Line "Sao lưu chưa xong, lượt sau thử lại." -Always
+    }
+}
+
+function Invoke-VoiceCheck {
+    # Máy đọc tiếng Anh (Kokoro) chạy NGOÀI Docker, vì model phải nạp một lần rồi giữ và
+    # ONNX Runtime không có chỗ nào chạy được trong ảnh API.
+    #
+    # Gộp vào lượt canh này thay vì thêm một lối tắt Startup thứ hai: cùng một luật
+    # "máy bật thì nó trả lời", mà một lối tắt nữa là một thứ nữa để quên cài trên máy sau.
+    #
+    # ⚠️ Hỏng ở đây KHÔNG được chạm tới phần container. App còn giọng của máy để lùi về,
+    # nên không đọc được là chuyện nhỏ; API chết là cả app chết.
+    if (-not (Test-Path $script:VoicePython)) {
+        Write-Line "Chưa có môi trường Python cho máy đọc ($script:VoicePython). Bỏ qua."
+        return
+    }
+
+    # Hỏi chính /health thay vì tìm tiến trình python: một tiến trình còn sống mà model
+    # chưa nạp xong thì chưa đọc được, và "có tiến trình" sẽ gọi đó là bình thường.
+    try {
+        $r = Invoke-WebRequest -Uri 'http://127.0.0.1:5055/health' -TimeoutSec 5 -UseBasicParsing
+        if ($r.StatusCode -eq 200) { Write-Line "Máy đọc đang chạy."; return }
+    } catch { }
+
+    Write-Line "Máy đọc không trả lời — đang bật lại." -Always
+    $log = "$env:LOCALAPPDATA\storechecking-kokoro.log"
+    try {
+        # -WindowStyle Hidden: lượt canh chạy ngầm, một cửa sổ console bật lên mỗi lần là
+        # thứ sẽ bị tắt đi bằng tay rồi không ai hiểu vì sao giọng đọc tắt theo.
+        Start-Process -FilePath $script:VoicePython `
+            -ArgumentList (Join-Path $PSScriptRoot 'kokoro-server.py') `
+            -WorkingDirectory $root -WindowStyle Hidden `
+            -RedirectStandardOutput $log -RedirectStandardError "${log}.err"
+        Write-Line "Đã bật máy đọc. Log: $log" -Always
+    } catch {
+        Write-Line "Bật máy đọc hỏng: $($_.Exception.Message)" -Always
     }
 }
 
@@ -150,10 +192,12 @@ if ($Loop) {
     while ($true) {
         # Một lượt hỏng không được phép giết vòng canh — hỏng thì lượt sau kiểm lại.
         try { Invoke-Check } catch { Write-Line "Lượt kiểm hỏng: $($_.Exception.Message)" -Always }
+        try { Invoke-VoiceCheck } catch { Write-Line "Kiểm máy đọc hỏng: $($_.Exception.Message)" -Always }
         try { Invoke-DailyBackup } catch { Write-Line "Sao lưu hỏng: $($_.Exception.Message)" -Always }
         Start-Sleep -Seconds ($IntervalMinutes * 60)
     }
 } else {
     Invoke-Check
+    Invoke-VoiceCheck
     Invoke-DailyBackup
 }

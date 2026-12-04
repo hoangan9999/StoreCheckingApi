@@ -29,7 +29,8 @@ public static class DependencyInjection
         this IServiceCollection services, string connectionString, TimeSpan warmupInterval,
         string mediaRoot, string geminiApiKey, string ttsUrl,
         StoreChecking.Infrastructure.Media.FacebookOptions facebook,
-        StoreChecking.Infrastructure.Ai.AiOptions? ai = null)
+        StoreChecking.Infrastructure.Ai.AiOptions? ai = null,
+        StoreChecking.Infrastructure.Ai.KokoroOptions? voice = null)
     {
         // Pool settings applied before anything else sees the string, so the migrator and
         // the DbContext agree on how connections are kept.
@@ -73,6 +74,17 @@ public static class DependencyInjection
             sp.GetRequiredService<IVideoRenderer>(),
             sp.GetRequiredService<ILogger<StoreChecking.Infrastructure.Media.GeminiScriptWriter>>(),
             geminiApiKey));
+
+        // Giọng đọc tiếng Anh chạy tại máy (Kokoro). Mặc định TẮT như phần chấm.
+        //
+        // ⚠️ KHÔNG dùng chung với `ttsUrl` ở trên: cái đó là giọng Adam, một bản clone
+        // giọng TIẾNG VIỆT dựng cho video marketing. Đọc câu tiếng Anh bằng nó thì chữ
+        // được phát âm theo luật tiếng Việt — đã thử và hỏng đúng vậy.
+        services.AddSingleton(voice ?? new StoreChecking.Infrastructure.Ai.KokoroOptions());
+        services.AddSingleton<IEnglishVoice>(sp => new StoreChecking.Infrastructure.Ai.KokoroVoice(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<ILogger<StoreChecking.Infrastructure.Ai.KokoroVoice>>(),
+            sp.GetRequiredService<StoreChecking.Infrastructure.Ai.KokoroOptions>()));
 
         // Model AI chạy tại máy. Mặc định TẮT (Url rỗng) nên không đặt cấu hình thì mọi
         // thứ y như trước; phần chấm chỉ im lặng báo "chưa bật" chứ không hỏng lúc khởi động.
