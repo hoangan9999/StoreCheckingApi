@@ -209,7 +209,7 @@ public class LocalAiExplainTests
     [Fact]
     public async Task Model_khong_noi_gi_thi_nem_loi()
     {
-        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", [], 0)));
+        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", "", [], 0)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => svc.ExplainAsync(En, "", CancellationToken.None));
@@ -224,7 +224,7 @@ public class LocalAiExplainTests
     [Fact]
     public async Task Vut_sach_moi_y_thi_noi_dung_ly_do()
     {
-        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", [], 3)));
+        var svc = new SentenceExplainService(new FakeAi(new AiExplainResult("", "", "", [], 3)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => svc.ExplainAsync(En, "", CancellationToken.None));
@@ -237,7 +237,7 @@ public class LocalAiExplainTests
     public async Task Chi_co_ten_cau_truc_van_tra_ve_duoc()
     {
         var svc = new SentenceExplainService(
-            new FakeAi(new AiExplainResult("Thì hiện tại đơn", "", [], 0)));
+            new FakeAi(new AiExplainResult("Thì hiện tại đơn", "", "", [], 0)));
 
         var reply = await svc.ExplainAsync(En, "", CancellationToken.None);
 
@@ -249,7 +249,7 @@ public class LocalAiExplainTests
     [Fact]
     public async Task Nghia_tieng_viet_duoc_chuyen_toi_model()
     {
-        var fake = new FakeAi(new AiExplainResult("x", "y", [], 0));
+        var fake = new FakeAi(new AiExplainResult("x", "", "y", [], 0));
         var svc = new SentenceExplainService(fake);
 
         await svc.ExplainAsync(En, "Tôi đã làm ở đây ba năm.", CancellationToken.None);
@@ -315,5 +315,68 @@ public class LocalAiExplainTests
             halves.Add(x[(open + 2)..^1].ToLowerInvariant());
         }
         Assert.Equal(halves.Count, halves.Distinct().Count());
+    }
+
+    /// <summary>
+    /// ⚠️ Mỗi cấu trúc PHẢI có công thức. Thiếu một cái thì popup của đúng cấu trúc đó
+    /// trống chỗ công thức mà không có gì báo — và chỉ lộ ra khi gặp đúng câu ấy.
+    /// </summary>
+    [Fact]
+    public void Moi_cau_truc_deu_co_cong_thuc()
+    {
+        foreach (var name in OllamaAi.Structures)
+        {
+            var f = OllamaAi.FormulaFor(name);
+            Assert.False(string.IsNullOrWhiteSpace(f), $"thiếu công thức: {name}");
+        }
+    }
+
+    /// <summary>
+    /// ⚠️ Không gọi được tên cấu trúc thì KHÔNG có công thức. Đoán một công thức cho một
+    /// cấu trúc không biết là đúng thứ cả tính năng này sinh ra để tránh.
+    /// </summary>
+    [Fact]
+    public void Khong_biet_cau_truc_thi_khong_co_cong_thuc()
+    {
+        Assert.Equal("", OllamaAi.FormulaFor(""));
+        Assert.Equal("", OllamaAi.FormulaFor(null));
+        Assert.Equal("", OllamaAi.FormulaFor("Câu hỏi đuôi (question tag)"));
+        Assert.Equal("", OllamaAi.FormulaFor("Hiện tại"));
+
+        // Tên bị bỏ vì ngoài danh sách thì công thức cũng phải trống theo.
+        var r = OllamaAi.ParseExplain(En, Json("Câu hỏi đuôi (question tag)", "vì sao đó"));
+        Assert.Equal("", r.Grammar);
+        Assert.Equal("", r.Formula);
+        Assert.Equal("vì sao đó", r.Why);
+    }
+
+    /// <summary>
+    /// Công thức đi theo tên ĐÃ chuẩn hoá, nên model gõ thiếu phần trong ngoặc vẫn ra
+    /// đúng công thức.
+    /// </summary>
+    [Fact]
+    public void Cong_thuc_di_theo_ten_da_chuan_hoa()
+    {
+        var full = OllamaAi.ParseExplain(En, Json("Hiện tại hoàn thành tiếp diễn (present perfect continuous)", "x"));
+        var half = OllamaAi.ParseExplain(En, Json("present perfect continuous", "x"));
+
+        Assert.Equal(full.Grammar, half.Grammar);
+        Assert.Equal(full.Formula, half.Formula);
+        Assert.Contains("have/has been", full.Formula);
+    }
+
+    /// <summary>
+    /// ⚠️ Công thức KHÔNG lấy từ model. Model có nhét một trường "formula" vào thì cũng
+    /// bị bỏ qua — bảng hằng mới là nguồn duy nhất.
+    /// </summary>
+    [Fact]
+    public void Cong_thuc_lay_tu_bang_chu_khong_phai_tu_model()
+    {
+        const string bia = "{\"grammar\":\"Câu bị động (passive voice)\",\"formula\":\"S + V + bừa\","
+                         + "\"why\":\"x\",\"points\":[]}";
+        var r = OllamaAi.ParseExplain(En, bia);
+
+        Assert.Equal("S + be + V3/V-ed (+ by + O)", r.Formula);
+        Assert.DoesNotContain("bừa", r.Formula);
     }
 }

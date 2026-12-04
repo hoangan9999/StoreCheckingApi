@@ -10,6 +10,8 @@ public sealed record ExplainSentenceRequest(string? En, string? Vi);
 /// <param name="Dropped">Số ý bị vứt vì trích chữ không có trong câu. Xem <see cref="ILocalAi.ExplainAsync"/>.</param>
 public sealed record ExplainSentenceReply(
     string Grammar,
+    /// <summary>Công thức của cấu trúc, lấy từ bảng hằng — model không viết ra nó.</summary>
+    string Formula,
     string Why,
     IReadOnlyList<AiExplainPoint> Points,
     int Dropped,
@@ -62,6 +64,7 @@ public sealed class SentenceExplainService(ILocalAi ai)
                 : "Model không nói được gì về câu này.");
         }
 
-        return new ExplainSentenceReply(r.Grammar, r.Why, r.Points, r.Dropped, ai.Model, sw.ElapsedMilliseconds);
+        return new ExplainSentenceReply(
+            r.Grammar, r.Formula, r.Why, r.Points, r.Dropped, ai.Model, sw.ElapsedMilliseconds);
     }
 }

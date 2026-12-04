@@ -29,7 +29,7 @@ public sealed record AiExplainPoint(string Part, string Note);
 /// giao diện nói ra, vì một con số im lặng ở đây là dấu hiệu chất lượng bị giấu đi.
 /// </param>
 public sealed record AiExplainResult(
-    string Grammar, string Why, IReadOnlyList<AiExplainPoint> Points, int Dropped);
+    string Grammar, string Formula, string Why, IReadOnlyList<AiExplainPoint> Points, int Dropped);
 
 /// <summary>Máy đọc được hay không, và bằng model nào.</summary>
 /// <param name="Reachable">Gọi tới được máy chủ model.</param>

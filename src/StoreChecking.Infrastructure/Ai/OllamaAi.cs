@@ -278,6 +278,8 @@ public sealed class OllamaAi(
 
         return new AiExplainResult(
             grammar,
+            // Công thức lấy từ bảng, không từ model. Tên để trống thì công thức cũng trống.
+            FormulaFor(grammar),
             (r.TryGetProperty("why", out var w) ? w.GetString() ?? "" : "").Trim(),
             kept,
             dropped);
@@ -324,30 +326,64 @@ public sealed class OllamaAi(
     /// danh sách đóng. Tên nào không có trong danh sách thì bỏ đi chứ không hiện lên —
     /// xem <see cref="ParseExplain"/>.</para>
     /// </summary>
-    public static readonly IReadOnlyList<string> Structures =
+    /// <summary>
+    /// Danh sách cấu trúc đóng, kèm CÔNG THỨC của từng cái.
+    ///
+    /// <para>⚠️ <b>Công thức là HẰNG SỐ ở đây, model KHÔNG BAO GIỜ viết ra nó.</b> Công
+    /// thức là thuộc tính của cấu trúc chứ không phải của câu, mà danh sách cấu trúc đã
+    /// đóng — nên mỗi dòng có đúng một công thức, đúng do cách dựng chứ không do model
+    /// đoán. Để model tự viết là mở lại đúng cái bẫy mà cả tính năng này sinh ra để
+    /// đóng: một công thức sai thì người học chép vào vở và không có gì báo.</para>
+    ///
+    /// <para>Ghép tên với công thức trong MỘT mảng, không phải hai bảng song song: hai
+    /// bảng thì thêm một dòng ở bảng này mà quên bảng kia là một cấu trúc không có công
+    /// thức, và không có gì báo.</para>
+    /// </summary>
+    private static readonly (string Name, string Formula)[] Grammar =
     [
-        "Hiện tại đơn (present simple)",
-        "Hiện tại tiếp diễn (present continuous)",
-        "Hiện tại hoàn thành (present perfect)",
-        "Hiện tại hoàn thành tiếp diễn (present perfect continuous)",
-        "Quá khứ đơn (past simple)",
-        "Quá khứ tiếp diễn (past continuous)",
-        "Quá khứ hoàn thành (past perfect)",
-        "Tương lai đơn (future simple)",
-        "Tương lai gần (be going to)",
-        "Câu điều kiện loại 1 (first conditional)",
-        "Câu điều kiện loại 2 (second conditional)",
-        "Câu điều kiện loại 3 (third conditional)",
-        "Câu bị động (passive voice)",
-        "Câu hỏi Yes/No (yes-no question)",
-        "Câu hỏi Wh- (wh-question)",
-        "Mệnh đề quan hệ (relative clause)",
-        "Động từ khuyết thiếu (modal verb)",
-        "Câu mệnh lệnh (imperative)",
-        "So sánh hơn hoặc nhất (comparative or superlative)",
-        "Động từ nguyên mẫu có to (to-infinitive)",
-        "Danh động từ (gerund)",
+        ("Hiện tại đơn (present simple)", "S + V(s/es)  —  phủ định: S + do/does not + V"),
+        ("Hiện tại tiếp diễn (present continuous)", "S + am/is/are + V-ing"),
+        ("Hiện tại hoàn thành (present perfect)", "S + have/has + V3/V-ed"),
+        ("Hiện tại hoàn thành tiếp diễn (present perfect continuous)", "S + have/has been + V-ing"),
+        ("Quá khứ đơn (past simple)", "S + V2/V-ed  —  phủ định: S + did not + V"),
+        ("Quá khứ tiếp diễn (past continuous)", "S + was/were + V-ing"),
+        ("Quá khứ hoàn thành (past perfect)", "S + had + V3/V-ed"),
+        ("Tương lai đơn (future simple)", "S + will + V"),
+        ("Tương lai gần (be going to)", "S + am/is/are going to + V"),
+        ("Câu điều kiện loại 1 (first conditional)", "If + S + V(s/es), S + will + V"),
+        ("Câu điều kiện loại 2 (second conditional)", "If + S + V2/were, S + would + V"),
+        ("Câu điều kiện loại 3 (third conditional)", "If + S + had + V3, S + would have + V3"),
+        ("Câu bị động (passive voice)", "S + be + V3/V-ed (+ by + O)"),
+        ("Câu hỏi Yes/No (yes-no question)", "Do/Does/Did/Am/Is/Are/Have/Will… + S + V ?"),
+        ("Câu hỏi Wh- (wh-question)", "Wh- + do/does/did/be/modal + S + V ?"),
+        ("Mệnh đề quan hệ (relative clause)", "N + who/which/that (+ S) + V…"),
+        ("Động từ khuyết thiếu (modal verb)", "S + can/could/may/might/must/should/would + V"),
+        ("Câu mệnh lệnh (imperative)", "V + O…  —  phủ định: Do not + V"),
+        ("So sánh hơn hoặc nhất (comparative or superlative)",
+            "hơn: S + be + adj-er / more adj + than + O  —  nhất: S + be + the adj-est / the most adj"),
+        ("Động từ nguyên mẫu có to (to-infinitive)", "S + V + to + V"),
+        ("Danh động từ (gerund)", "V-ing làm chủ ngữ: V-ing + V…  —  làm tân ngữ: S + V + V-ing"),
     ];
+
+    /// <summary>
+    /// Tên của 21 cấu trúc, đúng thứ tự trong <see cref="Grammar"/>. Lời nhắc liệt kê
+    /// danh sách này ra, và <see cref="Canon"/> đối chiếu với nó.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Structures = Grammar.Select(x => x.Name).ToArray();
+
+    /// <summary>
+    /// Công thức của một cấu trúc. Tên không có trong danh sách (kể cả chuỗi rỗng, nghĩa
+    /// là model không gọi được tên nào) thì trả về chuỗi rỗng — <b>không đoán</b>.
+    /// </summary>
+    public static string FormulaFor(string? structure)
+    {
+        var s = (structure ?? "").Trim();
+        foreach (var g in Grammar)
+        {
+            if (g.Name.Equals(s, StringComparison.OrdinalIgnoreCase)) return g.Formula;
+        }
+        return "";
+    }
 
     /// <summary>
     /// Lời nhắc cho phần giải thích.
