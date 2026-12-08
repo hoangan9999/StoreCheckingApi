@@ -102,6 +102,7 @@ public static class DependencyInjection
         services.AddScoped<IEnglishTopicRepository, EnglishTopicRepository>();
         services.AddScoped<IEnglishCategoryRepository, EnglishCategoryRepository>();
         services.AddScoped<IEnglishAttemptRepository, EnglishAttemptRepository>();
+        services.AddScoped<IEnglishTenseAnswerRepository, EnglishTenseAnswerRepository>();
         services.AddScoped<INoteRepository, NoteRepository>();
         services.AddScoped<IPackingVideoRepository, PackingVideoRepository>();
         services.AddScoped<IMediaImageRepository, MediaImageRepository>();

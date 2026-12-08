@@ -178,3 +178,28 @@ public sealed class EnglishAttemptRepository(AppDbContext db) : IEnglishAttemptR
     public void AddRange(IEnumerable<EnglishAttempt> rows) => db.EnglishAttempts.AddRange(rows);
     public void Remove(EnglishAttempt row) => db.EnglishAttempts.Remove(row);
 }
+
+public sealed class EnglishTenseAnswerRepository(AppDbContext db) : IEnglishTenseAnswerRepository
+{
+    public async Task<IReadOnlyList<TenseAnswerTally>> TalliesAsync(CancellationToken ct = default) =>
+        await db.EnglishTenseAnswers
+            .GroupBy(x => new { x.ItemId, x.TenseId, x.Ok })
+            .Select(g => new TenseAnswerTally(g.Key.ItemId, g.Key.TenseId, g.Key.Ok, g.Count()))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> ExistingIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return [];
+
+        // Only the keys come back, not the rows: this runs on every save and the answer
+        // needed is just which ones are already here.
+        return await db.EnglishTenseAnswers
+            .Where(x => ids.Contains(x.Id))
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+    }
+
+    public void AddRange(IEnumerable<EnglishTenseAnswer> rows) =>
+        db.EnglishTenseAnswers.AddRange(rows);
+}

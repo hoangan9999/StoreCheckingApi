@@ -14,6 +14,7 @@ public sealed class EnglishService(
     IEnglishTopicRepository topics,
     IEnglishCategoryRepository categories,
     IEnglishAttemptRepository attempts,
+    IEnglishTenseAnswerRepository tenseAnswers,
     ICurrentUser user,
     IUnitOfWork uow)
 {
@@ -632,5 +633,135 @@ public sealed class EnglishService(
         attempts.Remove(row);
         await uow.SaveChangesAsync(ct);
         return true;
+    }
+
+    // ---------- Thống kê của tab Luyện thì ----------
+
+    /// <summary>
+    /// Upper bound on one batch. The client drains its outbox in chunks of this size, so
+    /// the two match and no answer is ever quietly left out of a call that reported success.
+    /// </summary>
+    public const int MaxTenseAnswersPerSave = 500;
+
+    private static TenseStatsDto Stats(IReadOnlyList<TenseAnswerTally> rows)
+    {
+        // Both lists come from the same rows. Right and wrong are separate columns rather
+        // than "total and right": the review order sorts on how often a question has been
+        // got WRONG, and a subtraction is one more place to get it the wrong way round.
+        static IReadOnlyList<TenseTallyDto> By(
+            IEnumerable<TenseAnswerTally> src, Func<TenseAnswerTally, string> key) =>
+            src.GroupBy(key)
+                .Select(g => new TenseTallyDto(
+                    g.Key,
+                    g.Where(r => r.Ok).Sum(r => r.Count),
+                    g.Where(r => !r.Ok).Sum(r => r.Count)))
+                .OrderBy(t => t.Id, StringComparer.Ordinal)
+                .ToList();
+
+        return new TenseStatsDto(
+            By(rows, r => r.ItemId),
+            By(rows, r => r.TenseId),
+            rows.Sum(r => r.Count));
+    }
+
+    /// <summary>
+    /// Right and wrong counts per question and per tense, for the current user.
+    /// </summary>
+    /// <remarks>
+    /// Empty is a real answer: nothing has been practised yet. ⚠️ The client must not read
+    /// a failed call as this — it keeps its own counts, and treating "could not ask" as
+    /// "never practised" throws away the review order for the session.
+    /// </remarks>
+    public async Task<TenseStatsDto> GetTenseStatsAsync(CancellationToken ct = default) =>
+        Stats(await tenseAnswers.TalliesAsync(ct));
+
+    /// <summary>
+    /// Store a batch of answers and give back the totals as they now stand.
+    /// </summary>
+    /// <remarks>
+    /// <para>The totals ride along on purpose: one call both saves what piled up and brings
+    /// the other device's practice back, the same bargain <c>PUT /api/notes/order</c>
+    /// makes.</para>
+    /// <para>⚠️ An id already stored is <b>not</b> an error. The link to this machine drops
+    /// often enough that "the row was written and the reply was lost" will happen, and the
+    /// client has to retry or lose the answer. Re-sending is how that is meant to work.</para>
+    /// </remarks>
+    public async Task<SaveTenseAnswersResult> SaveTenseAnswersAsync(
+        SaveTenseAnswersRequest body, CancellationToken ct = default)
+    {
+        var sent = (body.Answers ?? [])
+            .Where(a => a is not null)
+            .Take(MaxTenseAnswersPerSave)
+            .ToList();
+
+        var usable = new List<SaveTenseAnswer>(sent.Count);
+        var done = new List<Guid>(sent.Count);
+        var dropped = 0;
+
+        foreach (var a in sent)
+        {
+            var item = (a.ItemId ?? "").Trim();
+            var tense = (a.TenseId ?? "").Trim();
+
+            // ⚠️ An empty key is thrown out rather than stored. Every such answer would
+            // collide on the primary key, so only the first would ever count — and nothing
+            // would say so. Same for a row with no question: it can never be added up.
+            if (a.Id == Guid.Empty || item.Length == 0 || tense.Length == 0)
+            {
+                dropped++;
+                if (a.Id != Guid.Empty) done.Add(a.Id);
+                continue;
+            }
+
+            usable.Add(a with { ItemId = item, TenseId = tense });
+        }
+
+        var ids = usable.Select(a => a.Id).Distinct().ToList();
+        var here = (await tenseAnswers.ExistingIdsAsync(ids, ct)).ToHashSet();
+
+        var now = DateTimeOffset.UtcNow;
+        var fresh = new List<EnglishTenseAnswer>(usable.Count);
+        var seen = new HashSet<Guid>();
+
+        foreach (var a in usable)
+        {
+            done.Add(a.Id);
+
+            // `seen` catches the same id twice inside ONE batch, which the database would
+            // only notice as a failed insert of the whole call.
+            if (here.Contains(a.Id) || !seen.Add(a.Id)) continue;
+
+            fresh.Add(new EnglishTenseAnswer
+            {
+                UserId = user.Id,
+                Id = a.Id,
+                ItemId = a.ItemId!,
+                TenseId = a.TenseId!,
+                Ok = a.Ok,
+
+                // Normalised instead of refused, the way db/028 clamps a score: the mode
+                // only tells apart the two difficulty levels in a later view, and a client
+                // sending something else should not get a bare 500 off the check constraint.
+                Mode = a.Mode == EnglishTenseAnswer.Type
+                    ? EnglishTenseAnswer.Type
+                    : EnglishTenseAnswer.Choose,
+
+                // The learner's own clock, kept as sent. It differs from CreatedAt exactly
+                // in the case this whole design is for: answered offline, delivered hours
+                // later. Anything reading it over time has to allow for a wrong clock.
+                AnsweredAt = a.AnsweredAt ?? now,
+                CreatedAt = now,
+            });
+        }
+
+        if (fresh.Count > 0)
+        {
+            tenseAnswers.AddRange(fresh);
+            await uow.SaveChangesAsync(ct);
+        }
+
+        return new SaveTenseAnswersResult(
+            done, fresh.Count, usable.Count - fresh.Count, dropped,
+            await GetTenseStatsAsync(ct));
     }
 }

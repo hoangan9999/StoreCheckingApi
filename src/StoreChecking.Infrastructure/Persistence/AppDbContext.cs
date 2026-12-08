@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser u
     public DbSet<EnglishTopic> EnglishTopics => Set<EnglishTopic>();
     public DbSet<EnglishLessonLine> EnglishLessonLines => Set<EnglishLessonLine>();
     public DbSet<EnglishAttempt> EnglishAttempts => Set<EnglishAttempt>();
+    public DbSet<EnglishTenseAnswer> EnglishTenseAnswers => Set<EnglishTenseAnswer>();
     public DbSet<Note> Notes => Set<Note>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<GeneratedPost> GeneratedPosts => Set<GeneratedPost>();

@@ -120,3 +120,37 @@ public interface IEnglishAttemptRepository
     void AddRange(IEnumerable<EnglishAttempt> rows);
     void Remove(EnglishAttempt row);
 }
+
+/// <summary>
+/// Every answer given in the tense drill.
+/// <para>Append-only, and read only in aggregate: nothing needs an individual row back.
+/// The key is chosen by the client, which is what makes re-sending a batch harmless — see
+/// <see cref="EnglishTenseAnswer"/>.</para>
+/// </summary>
+public interface IEnglishTenseAnswerRepository
+{
+    /// <summary>
+    /// Right and wrong counts grouped by question and tense, in ONE round trip.
+    /// <para>Grouped in the database rather than by reading the rows: this grows by a row
+    /// per answer forever, so a version that materialises them is fine for a week and then
+    /// quietly is not. The result is bounded by the size of the bank, not by how much the
+    /// learner has practised.</para>
+    /// <para>Returned ungrouped on purpose — per-question and per-tense totals both come
+    /// out of these same rows, so asking twice would be a second query for nothing.</para>
+    /// </summary>
+    Task<IReadOnlyList<TenseAnswerTally>> TalliesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Which of <paramref name="ids"/> this user has already stored.
+    /// <para>The anti-double-count check. The client retries a batch whose reply went
+    /// missing, so a save has to be able to tell apart "new answer" from "same answer
+    /// again".</para>
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ExistingIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    void AddRange(IEnumerable<EnglishTenseAnswer> rows);
+}
+
+/// <summary>One question, one verdict, and how many times it came out that way.</summary>
+public record TenseAnswerTally(string ItemId, string TenseId, bool Ok, int Count);

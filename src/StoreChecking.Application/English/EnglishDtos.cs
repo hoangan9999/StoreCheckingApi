@@ -111,3 +111,51 @@ public record SaveAttempt(
 /// app's CLAUDE.md) is how half a session ends up saved.</para>
 /// </summary>
 public record SaveAttemptsRequest(IReadOnlyList<SaveAttempt>? Items);
+
+// ---------- Thống kê của tab Luyện thì ----------
+
+/// <summary>Right and wrong counts for one question, or for one tense.</summary>
+/// <param name="Id">The question's id in the bank, or the tense's id.</param>
+public record TenseTallyDto(string Id, int Right, int Wrong);
+
+/// <summary>
+/// Everything the drill needs to put its questions back in review order.
+/// <para>Both lists come out of one grouped query. Per-tense totals are not derivable from
+/// the per-question ones on the client once the bank has been renumbered, which is exactly
+/// why <c>tense_id</c> sits on the row.</para>
+/// </summary>
+public record TenseStatsDto(
+    IReadOnlyList<TenseTallyDto> Items, IReadOnlyList<TenseTallyDto> Tenses, int Total);
+
+/// <summary>
+/// One answer being stored.
+/// </summary>
+/// <param name="Id">
+/// Chosen by the client. Sending the same id twice stores one row, which is what makes a
+/// retry after a lost reply safe.
+/// </param>
+/// <param name="AnsweredAt">
+/// The learner's own clock. Absent means "now" — the answer reached here straight away.
+/// </param>
+public record SaveTenseAnswer(
+    Guid Id, string? ItemId, string? TenseId, bool Ok, string? Mode, DateTimeOffset? AnsweredAt);
+
+/// <summary>A batch of answers — usually what piled up while the laptop was asleep.</summary>
+public record SaveTenseAnswersRequest(IReadOnlyList<SaveTenseAnswer>? Answers);
+
+/// <summary>
+/// What became of a batch, and the totals as they now stand.
+/// </summary>
+/// <param name="Done">
+/// The ids the client may now forget. Includes the ones already stored and the ones thrown
+/// out as unusable — a row that can never be stored must leave the outbox too, or it is
+/// retried for ever.
+/// </param>
+/// <param name="Saved">Newly stored rows.</param>
+/// <param name="Already">Rows that were already here — a retry, not an error.</param>
+/// <param name="Dropped">
+/// Rows thrown out for having no question id, no tense id or no key. Counted rather than
+/// passed over in silence: a client bug shows up here instead of as totals that drift.
+/// </param>
+public record SaveTenseAnswersResult(
+    IReadOnlyList<Guid> Done, int Saved, int Already, int Dropped, TenseStatsDto Stats);

@@ -130,3 +130,31 @@ public sealed class EnglishAttemptConfiguration : IEntityTypeConfiguration<Engli
             .OnDelete(DeleteBehavior.SetNull);
     }
 }
+
+public sealed class EnglishTenseAnswerConfiguration : IEntityTypeConfiguration<EnglishTenseAnswer>
+{
+    public void Configure(EntityTypeBuilder<EnglishTenseAnswer> e)
+    {
+        e.ToTable("english_tense_answers");
+
+        // Khoá chính hai cột, khớp db/029. Không phải vì sợ uuid trùng: một bản client sinh
+        // khoá không ngẫu nhiên thì với khoá chỉ có `id`, người thứ hai gửi lên sẽ đụng dòng
+        // của người thứ nhất và nhận 500.
+        e.HasKey(x => new { x.UserId, x.Id });
+
+        e.Property(x => x.Id).HasColumnName("id");
+        e.Property(x => x.UserId).HasColumnName("user_id");
+        e.Property(x => x.ItemId).HasColumnName("item_id");
+        e.Property(x => x.TenseId).HasColumnName("tense_id");
+        e.Property(x => x.Ok).HasColumnName("ok");
+        e.Property(x => x.Mode).HasColumnName("mode").HasDefaultValue(EnglishTenseAnswer.Choose);
+        e.Property(x => x.AnsweredAt).HasColumnName("answered_at");
+        e.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
+
+        e.HasIndex(x => new { x.UserId, x.ItemId });
+        e.HasIndex(x => new { x.UserId, x.AnsweredAt });
+
+        // ⚠️ KHÔNG khai quan hệ nào tới bộ đề: bộ đề nằm trong code của client, ở đây không
+        // có bảng câu hỏi để trỏ tới. Xem db/029.
+    }
+}

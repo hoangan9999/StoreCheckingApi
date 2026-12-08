@@ -180,6 +180,31 @@ public sealed class EnglishController(
     [HttpDelete("attempts/{id:guid}")]
     public async Task<IActionResult> DeleteAttempt(Guid id, CancellationToken ct) =>
         await english.DeleteAttemptAsync(id, ct) ? NoContent() : NotFound();
+
+    // ---------- Thống kê của tab Luyện thì ----------
+
+    /// <summary>Số lần đúng/sai của từng câu và từng thì.</summary>
+    /// <remarks>
+    /// Thứ quyết định THỨ TỰ ÔN ở lượt sau — câu sai nhiều lên trước. Nằm ở máy chủ để
+    /// luyện trên điện thoại rồi mở lại trên PC vẫn đúng thứ tự đó.
+    /// ⚠️ Rỗng nghĩa là chưa luyện câu nào. Gọi hỏng thì KHÁC hẳn, và client phải giữ
+    /// nguyên số đếm của nó chứ không được hiểu thành "chưa luyện gì".
+    /// </remarks>
+    [HttpGet("tense-stats")]
+    public async Task<IActionResult> TenseStats(CancellationToken ct) =>
+        Ok(await english.GetTenseStatsAsync(ct));
+
+    /// <summary>Ghi một mẻ câu đã trả lời, và trả về số đếm mới.</summary>
+    /// <remarks>
+    /// Nhận cả mẻ vì đó thường là những gì dồn lại trong lúc laptop ngủ. `id` do client
+    /// sinh, nên ⚠️ **gửi lại cùng một id không phải lỗi**: phản hồi mất trên đường về là
+    /// chuyện sẽ xảy ra, client buộc phải gửi lại, và chỗ này làm lần gửi lại thành
+    /// không-làm-gì thay vì đếm hai lần.
+    /// </remarks>
+    [HttpPost("tense-answers")]
+    public async Task<IActionResult> SaveTenseAnswers(
+        [FromBody] SaveTenseAnswersRequest body, CancellationToken ct) =>
+        Ok(await english.SaveTenseAnswersAsync(body, ct));
     // ---------- Chấm bài bằng model chạy TẠI MÁY ----------
 
     /// <summary>Model tại máy có dùng được không, và là model nào.</summary>
