@@ -89,6 +89,31 @@ function Invoke-DailyBackup {
     }
 }
 
+function Stop-StaleVoice {
+    # /health im ma tien trinh con song nghia la TREO, khong phai da chet - va mot may doc
+    # treo van GIU cong 5055, nen may doc moi khong bind duoc roi chet ngay, de lai dung
+    # cai treo cu. Vong canh se bat lai mai ma khong bao gio doc duoc cau nao.
+    #
+    # Khong phai lo xa: Event log cua may nay ghi 2026-12-09 17:47:57 "Application Hang -
+    # The program python.exe version 3.12... stopped interacting with Windows and was
+    # closed", dung luc ca may doc va vong canh cu bien mat.
+    #
+    # Khop theo DONG LENH, dung tat moi python.exe. May nay con giong Adam (mot server.py
+    # khac, cong 5050) dang chay, tat no la hong phan video marketing. Khop
+    # kokoro-server.py bat dung CA HAI tien trinh cua may doc - shim cua venv va tien
+    # trinh con that - vi dong lenh cua ca hai deu co ten file do.
+    $stale = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
+                Where-Object { $_.CommandLine -and $_.CommandLine -like '*kokoro-server.py*' })
+    if (-not $stale) { return }
+
+    Write-Line ("May doc treo chu khong chet ({0} tien trinh) - tat han truoc khi bat lai." -f $stale.Count) -Always
+    foreach ($p in $stale) {
+        try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop }
+        catch { Write-Line ("Khong tat duoc PID {0}: {1}" -f $p.ProcessId, $_.Exception.Message) -Always }
+    }
+    Start-Sleep -Seconds 2   # cho Windows tha cong 5055, khong thi bind van truot
+}
+
 function Invoke-VoiceCheck {
     # Máy đọc tiếng Anh (Kokoro) chạy NGOÀI Docker, vì model phải nạp một lần rồi giữ và
     # ONNX Runtime không có chỗ nào chạy được trong ảnh API.
@@ -111,6 +136,7 @@ function Invoke-VoiceCheck {
     } catch { }
 
     Write-Line "Máy đọc không trả lời — đang bật lại." -Always
+    Stop-StaleVoice
     $log = "$env:LOCALAPPDATA\storechecking-kokoro.log"
     try {
         # -WindowStyle Hidden: lượt canh chạy ngầm, một cửa sổ console bật lên mỗi lần là
@@ -119,10 +145,24 @@ function Invoke-VoiceCheck {
             -ArgumentList (Join-Path $PSScriptRoot 'kokoro-server.py') `
             -WorkingDirectory $root -WindowStyle Hidden `
             -RedirectStandardOutput $log -RedirectStandardError "${log}.err"
-        Write-Line "Đã bật máy đọc. Log: $log" -Always
     } catch {
         Write-Line "Bật máy đọc hỏng: $($_.Exception.Message)" -Always
+        return
     }
+
+    # Phai HOI LAI moi dam noi la da bat. Start-Process thanh cong chi nghia la tien trinh
+    # da sinh ra, khong nghia la no bind duoc cong hay nap noi model - mot dong "Da bat may
+    # doc" trong khi no vua chet la dong log te nhat co the, vi no lam nguoi doc tin rang
+    # cho hong nam o noi khac. Cung luat voi "xoa roi phai doc lai danh sach moi dam noi da
+    # xoa" ben app.
+    for ($i = 1; $i -le 20; $i++) {
+        Start-Sleep -Seconds 1
+        try {
+            $r = Invoke-WebRequest -Uri 'http://127.0.0.1:5055/health' -TimeoutSec 3 -UseBasicParsing
+            if ($r.StatusCode -eq 200) { Write-Line ("Da bat may doc, len sau {0}s. Log: $log" -f $i) -Always; return }
+        } catch { }
+    }
+    Write-Line "Bat roi ma may doc van khong tra loi sau 20s. Xem $log va ${log}.err" -Always
 }
 
 function Invoke-Check {

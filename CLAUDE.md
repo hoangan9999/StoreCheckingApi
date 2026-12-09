@@ -1586,6 +1586,80 @@ thì nó trả lời", mà một lối tắt nữa là một thứ nữa để q
 - Ollama thì **không cần canh**: nó tự đặt mục khởi động của riêng nó (khoá `Run` của
   HKCU *và* `Ollama.lnk` trong thư mục Startup) — đã kiểm.
 
+### ⚠️ Vòng canh đó ĐÃ CHẾT, và không có gì canh nó — 2026-12-09
+
+Người dùng báo: *"xin giọng AI không thành công. connection refused. lỗi này hay bị."*
+Đo thật, không đoán:
+
+| Đo gì | Ra gì |
+|---|---|
+| `GET /health` lúc 23:21 | `Could not connect to server` |
+| Máy bật được bao lâu | **1043,8 giờ (43,5 ngày)** — không hề khởi động lại |
+| Sự kiện ngủ/thức 2 ngày | **không có cái nào** — máy chưa hề ngủ |
+| Tiến trình chạy `keep-backend-up.ps1` | **không còn cái nào** |
+| Dòng cuối của `keepalive.log` **và** `kokoro.log` | **cùng 17:43:47** |
+| Event log 17:47:57 | `Application Hang — The program python.exe … stopped interacting with Windows and was closed` |
+
+Nên bức tranh là: máy đọc **treo** (không phải chết), Windows đóng nó, và vòng canh biến
+mất cùng lúc đó. Từ đó tới khi có người đi tìm là **hơn 5 tiếng rưỡi** giọng AI tắt hẳn.
+
+⚠️ **Và đây là chỗ đáng nhớ nhất: `Invoke-VoiceCheck` CHƯA BAO GIỜ phải làm việc thật.**
+Log máy đọc chỉ có **một** dòng `nap model`, và **không có file `.err`** — mà
+`Start-Process` trong `Invoke-VoiceCheck` thì luôn tạo file đó. Tức là máy đọc đang chạy
+hôm ấy được bật **bằng tay**, và trong 5 ngày vòng canh chỉ ghi "Máy đọc đang chạy" chứ
+chưa lần nào bật lại gì. Đúng lần nó cần làm việc thì chính nó đã chết. **Một cơ chế dự
+phòng chưa bao giờ chạy thì chưa phải là cơ chế dự phòng** — nó chỉ là một dòng log làm
+người đọc an tâm.
+
+Ba thứ sửa, mỗi thứ cho một chỗ hỏng khác nhau:
+
+**1. `Stop-StaleVoice` — ca TREO, khác hẳn ca chết.** `/health` im mà tiến trình còn sống
+nghĩa là treo, và một máy đọc treo **vẫn giữ cổng 5055**. Nên máy đọc mới không bind được,
+chết ngay, để lại đúng cái treo cũ — vòng canh sẽ bật lại mãi mãi mà **không bao giờ đọc
+được câu nào**, và log mỗi lượt vẫn ghi "đang bật lại" nên nhìn như nó đang làm việc.
+
+⚠️ Khớp theo **dòng lệnh** (`*kokoro-server.py*`), đừng tắt mọi `python.exe`: máy này còn
+**giọng Adam** (một `server.py` khác, cổng 5050) đang chạy, tắt nó là hỏng phần video
+marketing. Khớp tên file bắt đúng **cả hai** tiến trình của máy đọc — shim của venv và
+tiến trình con thật — vì dòng lệnh của cả hai đều có tên đó. Đo thật: PID 11676 (shim) +
+PID 33808 (**507 MB**, chính nó giữ model).
+
+**2. Bật rồi phải HỎI LẠI mới dám nói là đã bật.** Trước đây ghi "Đã bật máy đọc" ngay sau
+`Start-Process`, mà cái đó chỉ nghĩa là tiến trình đã sinh ra — không nghĩa là nó bind
+được cổng hay nạp nổi model. Một dòng log như vậy trong khi máy đọc vừa chết là dòng log
+tệ nhất có thể: nó đẩy người đi sửa sang chỗ khác. Nay chờ `/health` tối đa 20s rồi mới
+nói, và nói luôn lên sau mấy giây.
+
+**3. `install-backend-watch.ps1` — chuyển người canh thành TÁC VỤ CỦA WINDOWS.** Đây mới
+là chỗ sửa gốc. `-Loop` là **một tiến trình `while($true)` sống trong phiên người dùng, và
+không có gì canh chính nó** — nó chết là mọi thứ dưới nó chết theo, âm thầm. Tác vụ theo
+lịch thì mỗi lượt là một tiến trình sống vài giây rồi thoát: một lượt treo hay bị giết thì
+**lượt sau vẫn chạy**, vì phần giữ nhịp nằm ở Task Scheduler chứ không nằm trong mã của ta.
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Packing\StoreCheckingApi\tools\install-backend-watch.ps1
+```
+
+- **Không cần quyền quản trị**: tác vụ chạy bằng token tương tác của chính người đang đăng
+  nhập, nên không phải lưu mật khẩu.
+- ⚠️ **Phải qua `check-backend-once.vbs`, đừng gọi `powershell.exe` thẳng từ tác vụ.** Tác
+  vụ chạy bằng token tương tác, mà `powershell.exe -WindowStyle Hidden` **vẫn nhảy cửa sổ
+  một nhịp** — hai phút một cái nhảy thì tác vụ sẽ bị tắt đi bằng tay, rồi mọi thứ quay về
+  như cũ. Đúng lý do mà lối tắt Startup cũ cũng dùng VBS.
+- ⚠️ **Hai trigger, không phải một.** Chỉ `LogonTrigger` thì trên máy **đang** đăng nhập —
+  tức là ngay lúc cài — nó không chạy gì cho tới lần đăng nhập sau, và người cài tưởng đã
+  xong. Nên có thêm `TimeTrigger` với `StartBoundary` ở quá khứ và `Repetition` không có
+  `Duration`: chạy ngay rồi lặp mãi.
+- ⚠️ **Chỉ gỡ lối tắt Startup cũ SAU KHI `schtasks` trả về 0.** Gỡ trước mà đăng ký hỏng
+  thì máy không còn gì canh cả — tệ hơn hẳn trước khi làm gì. Và gỡ bằng cách **đổi tên
+  sang `.disabled`**, không xoá: `-Remove` chỉ cần đổi tên trở lại.
+- **Hai phút thay vì năm.** Mỗi lượt chỉ là một `GET /health` cộng hai lệnh docker nên rẻ;
+  còn 5 phút là cửa sổ tối đa mà giọng AI im sau khi máy đọc chết, và đo thật thì người
+  dùng gặp đúng cửa sổ đó.
+- ⚠️ **Đừng chạy cả hai cơ chế cùng lúc.** `Invoke-Check` có file lock, nhưng
+  `Invoke-VoiceCheck` **không** — hai lượt song song là hai máy đọc cùng tranh cổng 5055.
+  Vì vậy script tắt vòng canh `-Loop` đang chạy ngay sau khi đăng ký xong.
+
 ### Máy chủ đọc: ba chốt
 
 - ⚠️ **Danh sách giọng CHỈ CÓ tiếng Anh.** Model có **54 giọng** nhưng phần lớn là tiếng
