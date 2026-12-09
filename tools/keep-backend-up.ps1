@@ -90,28 +90,28 @@ function Invoke-DailyBackup {
 }
 
 function Stop-StaleVoice {
-    # /health im ma tien trinh con song nghia la TREO, khong phai da chet - va mot may doc
-    # treo van GIU cong 5055, nen may doc moi khong bind duoc roi chet ngay, de lai dung
-    # cai treo cu. Vong canh se bat lai mai ma khong bao gio doc duoc cau nao.
+    # /health im mà tiến trình còn sống nghĩa là TREO, không phải đã chết — và một máy đọc
+    # treo vẫn GIỮ cổng 5055, nên máy đọc mới không bind được rồi chết ngay, để lại đúng
+    # cái treo cũ. Vòng canh sẽ bật lại mãi mà không bao giờ đọc được câu nào.
     #
-    # Khong phai lo xa: Event log cua may nay ghi 2026-12-09 17:47:57 "Application Hang -
+    # Không phải lo xa: Event log của máy này ghi 2026-12-09 17:47:57 "Application Hang —
     # The program python.exe version 3.12... stopped interacting with Windows and was
-    # closed", dung luc ca may doc va vong canh cu bien mat.
+    # closed", đúng lúc cả máy đọc và vòng canh cũ biến mất.
     #
-    # Khop theo DONG LENH, dung tat moi python.exe. May nay con giong Adam (mot server.py
-    # khac, cong 5050) dang chay, tat no la hong phan video marketing. Khop
-    # kokoro-server.py bat dung CA HAI tien trinh cua may doc - shim cua venv va tien
-    # trinh con that - vi dong lenh cua ca hai deu co ten file do.
+    # Khớp theo DÒNG LỆNH, đừng tắt mọi python.exe. Máy này còn giọng Adam (một server.py
+    # khác, cổng 5050) đang chạy, tắt nó là hỏng phần video marketing. Khớp
+    # kokoro-server.py bắt đúng CẢ HAI tiến trình của máy đọc — shim của venv và tiến
+    # trình con thật — vì dòng lệnh của cả hai đều có tên file đó.
     $stale = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
                 Where-Object { $_.CommandLine -and $_.CommandLine -like '*kokoro-server.py*' })
     if (-not $stale) { return }
 
-    Write-Line ("May doc treo chu khong chet ({0} tien trinh) - tat han truoc khi bat lai." -f $stale.Count) -Always
+    Write-Line ("Máy đọc treo chứ không chết ({0} tiến trình) — tắt hẳn trước khi bật lại." -f $stale.Count) -Always
     foreach ($p in $stale) {
         try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop }
-        catch { Write-Line ("Khong tat duoc PID {0}: {1}" -f $p.ProcessId, $_.Exception.Message) -Always }
+        catch { Write-Line ("Không tắt được PID {0}: {1}" -f $p.ProcessId, $_.Exception.Message) -Always }
     }
-    Start-Sleep -Seconds 2   # cho Windows tha cong 5055, khong thi bind van truot
+    Start-Sleep -Seconds 2   # chờ Windows thả cổng 5055, không thì bind vẫn trượt
 }
 
 function Invoke-VoiceCheck {
@@ -150,19 +150,19 @@ function Invoke-VoiceCheck {
         return
     }
 
-    # Phai HOI LAI moi dam noi la da bat. Start-Process thanh cong chi nghia la tien trinh
-    # da sinh ra, khong nghia la no bind duoc cong hay nap noi model - mot dong "Da bat may
-    # doc" trong khi no vua chet la dong log te nhat co the, vi no lam nguoi doc tin rang
-    # cho hong nam o noi khac. Cung luat voi "xoa roi phai doc lai danh sach moi dam noi da
-    # xoa" ben app.
+    # Phải HỎI LẠI mới dám nói là đã bật. Start-Process thành công chỉ nghĩa là tiến trình
+    # đã sinh ra, không nghĩa là nó bind được cổng hay nạp nổi model — một dòng "Đã bật
+    # máy đọc" trong khi nó vừa chết là dòng log tệ nhất có thể, vì nó làm người đọc tin
+    # rằng chỗ hỏng nằm ở nơi khác. Cùng luật với "xoá rồi phải đọc lại danh sách mới dám
+    # nói đã xoá" bên app.
     for ($i = 1; $i -le 20; $i++) {
         Start-Sleep -Seconds 1
         try {
             $r = Invoke-WebRequest -Uri 'http://127.0.0.1:5055/health' -TimeoutSec 3 -UseBasicParsing
-            if ($r.StatusCode -eq 200) { Write-Line ("Da bat may doc, len sau {0}s. Log: $log" -f $i) -Always; return }
+            if ($r.StatusCode -eq 200) { Write-Line ("Đã bật máy đọc, lên sau {0}s. Log: $log" -f $i) -Always; return }
         } catch { }
     }
-    Write-Line "Bat roi ma may doc van khong tra loi sau 20s. Xem $log va ${log}.err" -Always
+    Write-Line "Bật rồi mà máy đọc vẫn không trả lời sau 20s. Xem $log và ${log}.err" -Always
 }
 
 function Invoke-Check {
