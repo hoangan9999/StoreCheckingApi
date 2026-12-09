@@ -1603,13 +1603,47 @@ Người dùng báo: *"xin giọng AI không thành công. connection refused. l
 Nên bức tranh là: máy đọc **treo** (không phải chết), Windows đóng nó, và vòng canh biến
 mất cùng lúc đó. Từ đó tới khi có người đi tìm là **hơn 5 tiếng rưỡi** giọng AI tắt hẳn.
 
-⚠️ **Và đây là chỗ đáng nhớ nhất: `Invoke-VoiceCheck` CHƯA BAO GIỜ phải làm việc thật.**
-Log máy đọc chỉ có **một** dòng `nap model`, và **không có file `.err`** — mà
-`Start-Process` trong `Invoke-VoiceCheck` thì luôn tạo file đó. Tức là máy đọc đang chạy
-hôm ấy được bật **bằng tay**, và trong 5 ngày vòng canh chỉ ghi "Máy đọc đang chạy" chứ
-chưa lần nào bật lại gì. Đúng lần nó cần làm việc thì chính nó đã chết. **Một cơ chế dự
-phòng chưa bao giờ chạy thì chưa phải là cơ chế dự phòng** — nó chỉ là một dòng log làm
-người đọc an tâm.
+⚠️ **ĐO LẠI CẢ FILE LOG, và chỗ hỏng còn sâu hơn: `Invoke-VoiceCheck` CHƯA BAO GIỜ CHẠY
+một lượt nào.** Câu đầu tôi viết ở đây — *"trong 5 ngày vòng canh chỉ ghi «Máy đọc đang
+chạy» chứ chưa lần nào bật lại gì"* — **là sai**. Đọc cả `keepalive.log` (**5.226 dòng,
+24 ngày**, 16/11 → 10/12) thì dòng `Máy đọc đang chạy` **đầu tiên trong cả file** là
+2026-12-09 23:31:43, đúng lúc tôi khởi động lại vòng canh. Trước đó không một dòng nào về
+máy đọc.
+
+Lý do: **PowerShell đọc file script một lần lúc khởi động.** Vòng canh đó đã chạy 43 ngày,
+tức là từ trước khi `Invoke-VoiceCheck` được thêm vào (04/12) — nên bản nằm trong bộ nhớ
+của nó **không có phép kiểm máy đọc**. Sửa file script không chạm được vào một vòng đang
+chạy.
+
+Bằng chứng chéo trong cùng file log: dòng `Chạy sao lưu database hằng ngày` **có đủ** từ
+26/11, nên vòng canh đó vẫn sống và vẫn làm việc — chỉ là làm theo bản cũ. Và container
+chỉ phải dựng lại **một lần trong 24 ngày** (04/12 08:45), nên phần API thì ổn; chỗ hỏng
+đúng là máy đọc.
+
+Nên câu trả lời cho *"lỗi này hay bị"* là: **giọng AI chưa từng có ai canh kể từ ngày nó
+ra đời.** Máy đọc được bật bằng tay, lần nào nó chết thì không có gì bật lại, và người
+dùng là thứ duy nhất phát hiện ra.
+
+⚠️ **Hai bài học, và cái thứ hai mới là cái đã tốn 5 ngày:**
+
+- **Một cơ chế dự phòng chưa bao giờ chạy thì chưa phải là cơ chế dự phòng** — nó chỉ là
+  một dòng log làm người đọc an tâm.
+- **Sửa script KHÔNG sửa được tiến trình đang chạy.** Mọi lần sửa `keep-backend-up.ps1`
+  phải kèm một lần khởi động lại vòng canh; không thì phần vừa sửa nằm trên đĩa mà không
+  ai chạy nó, và `git log` đọc ra như đã sửa xong. Tác vụ theo lịch bỏ hẳn cái bẫy này, vì
+  mỗi lượt là một tiến trình MỚI đọc lại file.
+
+⚠️ **Phép đo đầu tiên của tôi cho ca này cũng sai, và sai hai lần** — ghi ra đây vì cùng
+một loài với mấy lần "0 đỏ thì nghi phép đo trước":
+
+- Lần đầu tôi tra log bằng `-like '*Máy đọc không trả lời*'` nhưng gõ `lỏi` thay vì `lời`,
+  nên nó báo "không có lần nào" trong khi dòng đó nằm ngay trong đuôi file. **Một phép
+  tra ra 0 kết quả trong khi bạn vừa nhìn thấy kết quả thì lỗi ở phép tra.** Cách chắc ăn
+  là **không gõ chữ có dấu**: nhóm theo chính nội dung dòng (`Group-Object`) rồi đọc, thay
+  vì tự gõ lại mẫu khớp.
+- Script `.ps1` do Bash ghi ra là UTF-8 **không BOM**, mà PowerShell 5.1 đọc `.ps1` theo
+  ANSI — chữ có dấu thành rác và nó **lỗi cú pháp** chứ không chỉ hiện sai. Ghi kèm BOM
+  (`utf-8-sig`) là xong.
 
 Ba thứ sửa, mỗi thứ cho một chỗ hỏng khác nhau:
 
@@ -1654,11 +1688,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\Packing\StoreCheckingApi\
   thì máy không còn gì canh cả — tệ hơn hẳn trước khi làm gì. Và gỡ bằng cách **đổi tên
   sang `.disabled`**, không xoá: `-Remove` chỉ cần đổi tên trở lại.
 - **Hai phút thay vì năm.** Mỗi lượt chỉ là một `GET /health` cộng hai lệnh docker nên rẻ;
-  còn 5 phút là cửa sổ tối đa mà giọng AI im sau khi máy đọc chết, và đo thật thì người
-  dùng gặp đúng cửa sổ đó.
+  còn con số đó CHÍNH LÀ cửa sổ tối đa mà giọng AI im sau khi máy đọc chết, và đo thật thì
+  người dùng gặp đúng cửa sổ đó. Mặc định của `-IntervalMinutes` cũng đã hạ xuống **2**,
+  nên lối tắt Startup (không truyền tham số) được hưởng luôn — dùng được ngay mà không
+  phải cài tác vụ.
 - ⚠️ **Đừng chạy cả hai cơ chế cùng lúc.** `Invoke-Check` có file lock, nhưng
   `Invoke-VoiceCheck` **không** — hai lượt song song là hai máy đọc cùng tranh cổng 5055.
   Vì vậy script tắt vòng canh `-Loop` đang chạy ngay sau khi đăng ký xong.
+
+### Đã thử thật một lần phục hồi — 2026-12-10
+
+Đúng bài học ngay trên: một cơ chế dự phòng chưa chạy thì chưa phải là cơ chế dự phòng.
+Nên lần này nó được cho chạy thật, **đúng đường mà tác vụ theo lịch sẽ dùng**:
+
+| Bước | Ra gì |
+|---|---|
+| Phép chọn của `Stop-StaleVoice` | bắt đúng **2** tiến trình máy đọc (PID 11676 shim + 33808 thật), **để yên cả 2 tiến trình giọng Adam** |
+| Giết máy đọc | `/health` im |
+| Chạy một lượt kiểm | log: `Máy đọc không trả lời — đang bật lại.` → `Đã bật máy đọc, lên sau 1s.` |
+| Hỏi lại `/health` | **HTTP 200** |
+| Sinh tiếng thật sau đó | 103.468 byte RIFF/WAVE 24 kHz mono 16-bit, 2,15s tiếng trong **921 ms** (nhanh hơn thực 2,3 lần) |
+
+⚠️ Phép thử này phải **khởi động lại vòng canh trước**, nếu không nó vẫn chạy bản script
+cũ trong bộ nhớ — chính cái bẫy vừa ghi ở trên, và lần đầu tôi gần như dính lại.
 
 ### Máy chủ đọc: ba chốt
 
