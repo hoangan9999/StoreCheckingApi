@@ -24,10 +24,20 @@ param(
     [string]$LogPath           = "$env:LOCALAPPDATA\storechecking-keepalive.log",
     [switch]$Quiet,
 
-    # Kiểm mãi thay vì kiểm một lần rồi thoát. Dùng cho lối tắt trong thư mục Startup —
-    # tác vụ theo lịch của Windows thì gọn hơn nhưng đăng ký nó cần quyền quản trị.
+    # Kiểm mãi thay vì kiểm một lần rồi thoát. Dùng cho lối tắt trong thư mục Startup.
+    #
+    # ⚠️ Cách này KÉM HƠN tác vụ theo lịch, và câu cũ ở đây nói tác vụ theo lịch "cần quyền
+    # quản trị" là SAI — tác vụ chạy bằng token tương tác của chính người đang đăng nhập thì
+    # không cần quyền đó. Xem `install-backend-watch.ps1`: vòng `-Loop` là một tiến trình
+    # `while($true)` sống trong phiên người dùng và KHÔNG CÓ GÌ CANH CHÍNH NÓ. Đo thật
+    # 2026-12-09: nó chạy 43 ngày rồi chết, máy đọc chết theo, và giọng AI tắt hơn 5 tiếng
+    # rưỡi mà không có gì báo.
     [switch]$Loop,
-    [int]   $IntervalMinutes = 5
+
+    # 2 phút, không phải 5. Mỗi lượt chỉ là một `GET /health` cộng hai lệnh docker nên rẻ;
+    # còn con số này CHÍNH LÀ cửa sổ tối đa mà giọng AI im sau khi máy đọc chết, và đo thật
+    # thì người dùng gặp đúng cửa sổ đó rồi báo là "lỗi này hay bị".
+    [int]   $IntervalMinutes = 2
 )
 
 # 'Continue', KHÔNG phải 'Stop'. PowerShell 5.1 bọc mỗi dòng stderr của chương trình ngoài
