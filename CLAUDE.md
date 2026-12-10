@@ -1712,6 +1712,24 @@ Nên lần này nó được cho chạy thật, **đúng đường mà tác vụ
 ⚠️ Phép thử này phải **khởi động lại vòng canh trước**, nếu không nó vẫn chạy bản script
 cũ trong bộ nhớ — chính cái bẫy vừa ghi ở trên, và lần đầu tôi gần như dính lại.
 
+### Tác vụ theo lịch: đã cài và đã tự phục hồi một lần — 2026-12-10
+
+Cài xong thì phải thử bằng cách **giết máy đọc rồi KHÔNG can thiệp gì** — nếu tự đi bật
+lại thì phép thử chỉ chứng minh chính mình, không chứng minh tác vụ.
+
+| Đo gì | Ra gì |
+|---|---|
+| `schtasks /query` | `Status: Ready`, `Next Run Time` cách 2 phút |
+| Tiến trình `-Loop` còn lại | **0** |
+| Lối tắt Startup cũ | đã đổi tên thành `.disabled` (`-Remove` đổi lại được) |
+| Giết máy đọc lúc 07:20:57 | `/health` im |
+| **Không làm gì cả** | 07:21:06 log ghi `Máy đọc không trả lời — đang bật lại.` → 07:21:08 `Đã bật máy đọc, lên sau 1s.` |
+| `/health` hỏi lại | **lên sau 15 giây**, không ai can thiệp |
+| Đọc thử một câu | 75.820 byte trong 692 ms |
+
+Nên cửa sổ tối đa mà giọng AI im sau khi máy đọc chết nay là **~2 phút**, và thứ giữ nhịp
+đó nằm ở Task Scheduler chứ không nằm trong mã của ta.
+
 ### Máy chủ đọc: ba chốt
 
 - ⚠️ **Danh sách giọng CHỈ CÓ tiếng Anh.** Model có **54 giọng** nhưng phần lớn là tiếng
