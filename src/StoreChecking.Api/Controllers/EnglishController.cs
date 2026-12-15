@@ -191,8 +191,8 @@ public sealed class EnglishController(
     /// nguyên số đếm của nó chứ không được hiểu thành "chưa luyện gì".
     /// </remarks>
     [HttpGet("tense-stats")]
-    public async Task<IActionResult> TenseStats(CancellationToken ct) =>
-        Ok(await english.GetTenseStatsAsync(ct));
+    public async Task<IActionResult> TenseStats([FromQuery] string? part, CancellationToken ct) =>
+        Ok(await english.GetTenseStatsAsync(part, ct));
 
     /// <summary>Ghi một mẻ câu đã trả lời, và trả về số đếm mới.</summary>
     /// <remarks>

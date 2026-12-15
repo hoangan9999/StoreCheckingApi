@@ -181,8 +181,13 @@ public sealed class EnglishAttemptRepository(AppDbContext db) : IEnglishAttemptR
 
 public sealed class EnglishTenseAnswerRepository(AppDbContext db) : IEnglishTenseAnswerRepository
 {
-    public async Task<IReadOnlyList<TenseAnswerTally>> TalliesAsync(CancellationToken ct = default) =>
+    // ⚠️ Lọc theo `part` TRƯỚC khi gộp. Gộp hết rồi mới lọc thì một mã câu trùng nhau
+    // giữa hai phần (ví dụ 'w-ready' có ở Part 2, và một mã khung nào đó ở Part 6) sẽ cộng
+    // chung vào một dòng — con số vẫn ra, chỉ là sai, và không có gì báo.
+    public async Task<IReadOnlyList<TenseAnswerTally>> TalliesAsync(
+        string part, CancellationToken ct = default) =>
         await db.EnglishTenseAnswers
+            .Where(x => x.Part == part)
             .GroupBy(x => new { x.ItemId, x.TenseId, x.Ok })
             .Select(g => new TenseAnswerTally(g.Key.ItemId, g.Key.TenseId, g.Key.Ok, g.Count()))
             .ToListAsync(ct);

@@ -140,8 +140,9 @@ public record TenseStatsDto(
 public record SaveTenseAnswer(
     Guid Id, string? ItemId, string? TenseId, bool Ok, string? Mode, DateTimeOffset? AnsweredAt);
 
+
 /// <summary>A batch of answers — usually what piled up while the laptop was asleep.</summary>
-public record SaveTenseAnswersRequest(IReadOnlyList<SaveTenseAnswer>? Answers);
+public record SaveTenseAnswersRequest(IReadOnlyList<SaveTenseAnswer>? Answers, string? Part = null);
 
 /// <summary>
 /// What became of a batch, and the totals as they now stand.

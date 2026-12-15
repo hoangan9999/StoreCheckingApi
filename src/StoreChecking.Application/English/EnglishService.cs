@@ -672,8 +672,29 @@ public sealed class EnglishService(
     /// a failed call as this — it keeps its own counts, and treating "could not ask" as
     /// "never practised" throws away the review order for the session.
     /// </remarks>
-    public async Task<TenseStatsDto> GetTenseStatsAsync(CancellationToken ct = default) =>
-        Stats(await tenseAnswers.TalliesAsync(ct));
+    /// <summary>
+    /// ⚠️ <paramref name="part"/> rỗng thì rơi về <c>tense</c>, KHÔNG phải "tất cả các
+    /// phần". Hai phần vẽ nội dung theo hai cách khác hẳn nên trộn lại là hiện ra SAI chứ
+    /// không phải hiện ra dài, và mặc định này cũng là thứ giữ cho client cũ nhận đúng thứ
+    /// nó vẫn nhận. Cùng chốt với <c>GET /topics</c> mặc định <c>kind = 'lesson'</c>.
+    ///
+    /// <para>⚠️ Một <c>part</c> lạ bị TỪ CHỐI chứ không lặng lẽ đổi về <c>tense</c>: đổi êm
+    /// thì màn hình đọc ra "chưa luyện câu nào" trong khi dữ liệu vẫn nằm đó, và không có
+    /// gì nói vì sao.</para>
+    /// </summary>
+    public async Task<TenseStatsDto> GetTenseStatsAsync(
+        string? part = null, CancellationToken ct = default) =>
+        Stats(await tenseAnswers.TalliesAsync(RequirePart(part), ct));
+
+    /// <summary>Chuẩn hoá và kiểm một <c>part</c>; rỗng là <c>tense</c>, lạ là 400.</summary>
+    private static string RequirePart(string? part)
+    {
+        var p = (part ?? "").Trim();
+        if (p.Length == 0) return EnglishTenseAnswer.Tense;
+        if (!EnglishTenseAnswer.Parts.Contains(p))
+            throw new ValidationException($"Phần không hợp lệ: {p}");
+        return p;
+    }
 
     /// <summary>
     /// Store a batch of answers and give back the totals as they now stand.
@@ -693,6 +714,11 @@ public sealed class EnglishService(
             .Where(a => a is not null)
             .Take(MaxTenseAnswersPerSave)
             .ToList();
+
+        // Một mẻ chỉ thuộc MỘT phần. Trộn nhiều phần trong một lời gọi thì phần thống kê
+        // trả về ở cuối không nói được về phần nào, mà chính con số đó là thứ client dùng
+        // để gộp — nên nó phải là một câu trả lời dứt khoát.
+        var part = RequirePart(body.Part);
 
         var usable = new List<SaveTenseAnswer>(sent.Count);
         var done = new List<Guid>(sent.Count);
@@ -735,6 +761,7 @@ public sealed class EnglishService(
             {
                 UserId = user.Id,
                 Id = a.Id,
+                Part = part,
                 ItemId = a.ItemId!,
                 TenseId = a.TenseId!,
                 Ok = a.Ok,
@@ -762,6 +789,6 @@ public sealed class EnglishService(
 
         return new SaveTenseAnswersResult(
             done, fresh.Count, usable.Count - fresh.Count, dropped,
-            await GetTenseStatsAsync(ct));
+            await GetTenseStatsAsync(part, ct));
     }
 }

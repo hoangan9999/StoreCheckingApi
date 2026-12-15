@@ -138,7 +138,7 @@ public interface IEnglishTenseAnswerRepository
     /// <para>Returned ungrouped on purpose — per-question and per-tense totals both come
     /// out of these same rows, so asking twice would be a second query for nothing.</para>
     /// </summary>
-    Task<IReadOnlyList<TenseAnswerTally>> TalliesAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<TenseAnswerTally>> TalliesAsync(string part, CancellationToken ct = default);
 
     /// <summary>
     /// Which of <paramref name="ids"/> this user has already stored.

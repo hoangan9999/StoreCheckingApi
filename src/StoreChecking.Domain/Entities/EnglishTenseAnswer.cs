@@ -31,6 +31,18 @@ public class EnglishTenseAnswer : IOwnedByUser
     /// table here to point at. An id that the bank no longer has is simply ignored when
     /// the totals are read.</para>
     /// </summary>
+    /// <summary>
+    /// Phần nào của app: <c>tense</c> (tab Luyện thì) hoặc một tab TOEIC.
+    ///
+    /// <para>⚠️ Danh sách ĐÓNG (<see cref="Parts"/>). Một giá trị lạ thì dòng đó không bao
+    /// giờ được cộng vào đâu cả và trên màn hình nó đọc ra là "chưa luyện câu này" — không
+    /// có gì báo. Xem db/030.</para>
+    ///
+    /// <para>⚠️ Mặc định <c>tense</c> là thứ giữ cho client cũ chạy nguyên: bản đang deploy
+    /// không biết trường này và không gửi nó.</para>
+    /// </summary>
+    public string Part { get; set; } = Tense;
+
     public string ItemId { get; set; } = "";
 
     /// <summary>
@@ -50,6 +62,15 @@ public class EnglishTenseAnswer : IOwnedByUser
     public DateTimeOffset AnsweredAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    public const string Tense = "tense";
+
+    /// <summary>
+    /// ⚠️ Giữ khớp với CHECK ở db/030 và với <c>PART_KEY</c> bên client. Ba chỗ cùng một
+    /// danh sách là ba chỗ để trôi, nhưng hai chỗ kia không gọi được vào đây: một là SQL,
+    /// một là TypeScript. Có contract test đọc thẳng CHECK của database.
+    /// </summary>
+    public static readonly string[] Parts = [Tense, "p1", "p2", "p34", "p5", "p6", "p7"];
 
     public const string Choose = "choose";
     public const string Type = "type";

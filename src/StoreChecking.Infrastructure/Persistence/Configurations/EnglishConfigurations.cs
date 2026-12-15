@@ -144,6 +144,7 @@ public sealed class EnglishTenseAnswerConfiguration : IEntityTypeConfiguration<E
 
         e.Property(x => x.Id).HasColumnName("id");
         e.Property(x => x.UserId).HasColumnName("user_id");
+        e.Property(x => x.Part).HasColumnName("part").HasDefaultValue(EnglishTenseAnswer.Tense);
         e.Property(x => x.ItemId).HasColumnName("item_id");
         e.Property(x => x.TenseId).HasColumnName("tense_id");
         e.Property(x => x.Ok).HasColumnName("ok");
@@ -151,6 +152,8 @@ public sealed class EnglishTenseAnswerConfiguration : IEntityTypeConfiguration<E
         e.Property(x => x.AnsweredAt).HasColumnName("answered_at");
         e.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
 
+        // Mọi lời gọi đọc thống kê đều lọc theo (user_id, part) — xem db/030.
+        e.HasIndex(x => new { x.UserId, x.Part });
         e.HasIndex(x => new { x.UserId, x.ItemId });
         e.HasIndex(x => new { x.UserId, x.AnsweredAt });
 
