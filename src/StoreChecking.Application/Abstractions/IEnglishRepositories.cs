@@ -154,3 +154,24 @@ public interface IEnglishTenseAnswerRepository
 
 /// <summary>One question, one verdict, and how many times it came out that way.</summary>
 public record TenseAnswerTally(string ItemId, string TenseId, bool Ok, int Count);
+
+/// <summary>
+/// The spaced-repetition schedule: one row per card per learner.
+/// <para>⚠️ Read and written whole, not appended to — unlike
+/// <see cref="IEnglishTenseAnswerRepository"/>. A schedule is a state, so the merge rule
+/// is "the later review wins", and that only works if the current row can be fetched and
+/// replaced. See db/032.</para>
+/// </summary>
+public interface IEnglishSrsCardRepository
+{
+    /// <summary>Every card this learner has, newest due date last.</summary>
+    Task<IReadOnlyList<EnglishSrsCard>> AllAsync(CancellationToken ct = default);
+
+    /// <summary>The rows among <paramref name="cardIds"/> that already exist.</summary>
+    Task<IReadOnlyList<EnglishSrsCard>> ByIdsAsync(
+        IReadOnlyCollection<string> cardIds, CancellationToken ct = default);
+
+    void AddRange(IEnumerable<EnglishSrsCard> rows);
+
+    void Remove(EnglishSrsCard row);
+}

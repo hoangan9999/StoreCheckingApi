@@ -160,3 +160,49 @@ public record SaveTenseAnswersRequest(IReadOnlyList<SaveTenseAnswer>? Answers, s
 /// </param>
 public record SaveTenseAnswersResult(
     IReadOnlyList<Guid> Done, int Saved, int Already, int Dropped, TenseStatsDto Stats);
+
+/// <summary>One card as the client sees it.</summary>
+public record SrsCardDto(
+    string CardId,
+    string Front,
+    string Back,
+    string TopicTitle,
+    DateTimeOffset Due,
+    int IntervalDays,
+    int Ease,
+    int Reps,
+    int Lapses,
+    DateTimeOffset ReviewedAt);
+
+/// <summary>
+/// One card the client has scheduled, on its way up.
+/// <para>⚠️ The client computes the next schedule, not the server. The whole algorithm has
+/// to run offline anyway — the laptop sleeps, and a review session that stops working when
+/// it does is a review session nobody finishes. Two copies of SM-2 would be two places to
+/// drift, so there is one, and it is the client's.</para>
+/// </summary>
+public record SaveSrsCard(
+    string? CardId,
+    string? Front,
+    string? Back,
+    string? TopicTitle,
+    DateTimeOffset Due,
+    int IntervalDays,
+    int Ease,
+    int Reps,
+    int Lapses,
+    DateTimeOffset ReviewedAt);
+
+public record SaveSrsCardsRequest(IReadOnlyList<SaveSrsCard>? Cards);
+
+/// <summary>
+/// What a save did, plus every card as it now stands.
+/// <para>The full set rides along for the same reason the tense totals do: one call both
+/// stores what piled up and brings the other device's reviews back.</para>
+/// </summary>
+public record SaveSrsCardsResult(
+    IReadOnlyList<string> Done,
+    int Saved,
+    int Dropped,
+    int Stale,
+    IReadOnlyList<SrsCardDto> Cards);

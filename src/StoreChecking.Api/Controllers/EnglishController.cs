@@ -205,6 +205,33 @@ public sealed class EnglishController(
     public async Task<IActionResult> SaveTenseAnswers(
         [FromBody] SaveTenseAnswersRequest body, CancellationToken ct) =>
         Ok(await english.SaveTenseAnswersAsync(body, ct));
+
+    // ---------- Flashcards theo khoảng cách tăng dần ----------
+
+    /// <summary>Mọi thẻ của người này, kèm lịch ôn.</summary>
+    /// <remarks>
+    /// ⚠️ Rỗng nghĩa là chưa có thẻ nào. Gọi hỏng thì KHÁC hẳn — client phải giữ nguyên
+    /// lịch nó đang có chứ không được hiểu thành "chưa có thẻ", nếu không nó sẽ bày ra một
+    /// bộ thẻ mới tinh và người học tưởng mất sạch tiến độ.
+    /// </remarks>
+    [HttpGet("srs-cards")]
+    public async Task<IActionResult> SrsCards(CancellationToken ct) =>
+        Ok(await english.GetSrsCardsAsync(ct));
+
+    /// <summary>Ghi một mẻ thẻ đã ôn, và trả về cả bộ thẻ sau khi ghi.</summary>
+    /// <remarks>
+    /// ⚠️ Gộp theo luật **bản ôn SAU thắng**. Lịch là một trạng thái, không phải số đếm:
+    /// hai máy cùng ôn một thẻ lúc mất mạng thì cái đúng là lịch của lần ôn sau. Chỗ này
+    /// cố ý khác `tense-answers`, nơi mỗi lần trả lời là một dòng vì hai con số đếm không
+    /// gộp được.
+    /// ⚠️ Gửi lại một thẻ không phải lỗi, và một thẻ mà máy chủ đang giữ bản mới hơn cũng
+    /// không phải lỗi — nó vẫn được báo là xong, nếu không client gửi lại mãi.
+    /// </remarks>
+    [HttpPost("srs-cards")]
+    public async Task<IActionResult> SaveSrsCards(
+        [FromBody] SaveSrsCardsRequest body, CancellationToken ct) =>
+        Ok(await english.SaveSrsCardsAsync(body, ct));
+
     // ---------- Chấm bài bằng model chạy TẠI MÁY ----------
 
     /// <summary>Model tại máy có dùng được không, và là model nào.</summary>

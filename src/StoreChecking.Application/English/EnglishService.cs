@@ -15,6 +15,7 @@ public sealed class EnglishService(
     IEnglishCategoryRepository categories,
     IEnglishAttemptRepository attempts,
     IEnglishTenseAnswerRepository tenseAnswers,
+    IEnglishSrsCardRepository srsCards,
     ICurrentUser user,
     IUnitOfWork uow)
 {
@@ -791,4 +792,127 @@ public sealed class EnglishService(
             done, fresh.Count, usable.Count - fresh.Count, dropped,
             await GetTenseStatsAsync(part, ct));
     }
+    /// <summary>Nhiều nhất bấy nhiêu thẻ một lời gọi — cùng lý do với mẻ câu trả lời.</summary>
+    public const int MaxSrsCardsPerSave = 500;
+
+    public async Task<IReadOnlyList<SrsCardDto>> GetSrsCardsAsync(CancellationToken ct = default) =>
+        (await srsCards.AllAsync(ct)).Select(Dto).ToList();
+
+    /// <summary>
+    /// Store a batch of reviewed cards and give back the whole set as it now stands.
+    /// </summary>
+    /// <remarks>
+    /// <para>⚠️ A card already here is <b>not</b> an error, and neither is one whose stored
+    /// review is newer. The link to this machine drops often enough that "the row was
+    /// written and the reply was lost" will happen, so the client retries; re-sending is
+    /// how that is meant to work.</para>
+    /// <para>⚠️ The merge rule is <b>the later <c>ReviewedAt</c> wins</b>, which is right
+    /// here and would be wrong in db/029. A schedule is a state: two devices that review
+    /// the same card offline should end up on the later of the two schedules. Counters
+    /// could not be merged that way, which is why that table keeps one row per answer
+    /// instead.</para>
+    /// </remarks>
+    public async Task<SaveSrsCardsResult> SaveSrsCardsAsync(
+        SaveSrsCardsRequest body, CancellationToken ct = default)
+    {
+        var sent = (body.Cards ?? [])
+            .Where(c => c is not null)
+            .Take(MaxSrsCardsPerSave)
+            .ToList();
+
+        var usable = new List<SaveSrsCard>(sent.Count);
+        var done = new List<string>(sent.Count);
+        var dropped = 0;
+
+        foreach (var c in sent)
+        {
+            var id = (c.CardId ?? "").Trim();
+            var front = (c.Front ?? "").Trim();
+
+            // ⚠️ Một thẻ không có khoá, hoặc không có mặt trước, bị bỏ chứ không lưu. Khoá
+            // rỗng thì mọi thẻ như vậy đụng nhau ở khoá chính nên chỉ cái đầu tiên tồn tại,
+            // mà không có gì báo; còn một thẻ không có mặt nào thì tới hôm đến hạn không
+            // hiện ra được cái gì. Cả hai vẫn vào `done` để client thôi gửi lại mãi.
+            if (id.Length == 0 || front.Length == 0)
+            {
+                dropped++;
+                if (id.Length > 0) done.Add(id);
+                continue;
+            }
+
+            usable.Add(c with { CardId = id, Front = front });
+        }
+
+        // ⚠️ Trùng khoá TRONG một mẻ: giữ bản ôn SAU. Thêm cả hai là EF ném ở `SaveChanges`
+        // và cả mẻ hỏng — mà client gộp hàng đợi theo thẻ nên chuyện này chỉ xảy ra khi một
+        // bản client có lỗi; lúc đó bỏ cả mẻ là mất luôn những thẻ đúng đi cùng.
+        var byId = new Dictionary<string, SaveSrsCard>(StringComparer.Ordinal);
+        foreach (var c in usable)
+            if (!byId.TryGetValue(c.CardId!, out var had) || c.ReviewedAt >= had.ReviewedAt)
+                byId[c.CardId!] = c;
+
+        var have = (await srsCards.ByIdsAsync(byId.Keys.ToList(), ct))
+            .ToDictionary(x => x.CardId, StringComparer.Ordinal);
+
+        var saved = 0;
+        var stale = 0;
+        var fresh = new List<EnglishSrsCard>();
+        var now = DateTimeOffset.UtcNow;
+
+        foreach (var c in byId.Values)
+        {
+            if (have.TryGetValue(c.CardId!, out var row))
+            {
+                // Bản đã lưu mới hơn thì giữ nguyên — nhưng vẫn báo `done`, nếu không client
+                // gửi lại mãi một thứ sẽ không bao giờ được nhận.
+                if (row.ReviewedAt > c.ReviewedAt)
+                {
+                    stale++;
+                    done.Add(c.CardId!);
+                    continue;
+                }
+
+                Apply(row, c, now);
+                saved++;
+                done.Add(c.CardId!);
+                continue;
+            }
+
+            // ⚠️ Phải tự gán `UserId`: bộ lọc toàn cục chỉ lo phần ĐỌC, dòng thêm mới thì
+            // không ai điền hộ — thiếu nó là Guid.Empty và dòng đó không bao giờ đọc lại
+            // được, trong khi lời gọi vẫn báo thành công.
+            var added = new EnglishSrsCard { UserId = user.Id, CardId = c.CardId! };
+            Apply(added, c, now);
+            fresh.Add(added);
+            saved++;
+            done.Add(c.CardId!);
+        }
+
+        if (fresh.Count > 0) srsCards.AddRange(fresh);
+        await uow.SaveChangesAsync(ct);
+
+        return new SaveSrsCardsResult(done, saved, dropped, stale, await GetSrsCardsAsync(ct));
+    }
+
+    private static void Apply(EnglishSrsCard row, SaveSrsCard c, DateTimeOffset now)
+    {
+        row.Front = (c.Front ?? "").Trim();
+        row.Back = (c.Back ?? "").Trim();
+        row.TopicTitle = (c.TopicTitle ?? "").Trim();
+        row.Due = c.Due;
+        // ⚠️ Chặn ở hai đầu thay vì từ chối: mấy con số này do client tính, và một bản
+        // client có lỗi thì CHECK của database sẽ ném — làm hỏng cả mẻ vì một thẻ. Chặn
+        // lại thì lịch của thẻ đó hơi lệch, còn mọi thẻ khác vẫn lưu được.
+        row.IntervalDays = Math.Max(0, c.IntervalDays);
+        row.Ease = Math.Clamp(c.Ease, EnglishSrsCard.MinEase, EnglishSrsCard.MaxEase);
+        row.Reps = Math.Max(0, c.Reps);
+        row.Lapses = Math.Max(0, c.Lapses);
+        row.ReviewedAt = c.ReviewedAt;
+        row.UpdatedAt = now;
+    }
+
+    private static SrsCardDto Dto(EnglishSrsCard x) => new(
+        x.CardId, x.Front, x.Back, x.TopicTitle, x.Due,
+        x.IntervalDays, x.Ease, x.Reps, x.Lapses, x.ReviewedAt);
+
 }

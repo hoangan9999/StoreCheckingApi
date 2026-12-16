@@ -161,3 +161,31 @@ public sealed class EnglishTenseAnswerConfiguration : IEntityTypeConfiguration<E
         // có bảng câu hỏi để trỏ tới. Xem db/029.
     }
 }
+
+public sealed class EnglishSrsCardConfiguration : IEntityTypeConfiguration<EnglishSrsCard>
+{
+    public void Configure(EntityTypeBuilder<EnglishSrsCard> e)
+    {
+        e.ToTable("english_srs_cards");
+
+        // Khoá chính hai cột, khớp db/032: khoá chỉ có `card_id` thì hai người học cùng một
+        // cụm từ sẽ đụng nhau.
+        e.HasKey(x => new { x.UserId, x.CardId });
+
+        e.Property(x => x.UserId).HasColumnName("user_id");
+        e.Property(x => x.CardId).HasColumnName("card_id");
+        e.Property(x => x.Front).HasColumnName("front");
+        e.Property(x => x.Back).HasColumnName("back");
+        e.Property(x => x.TopicTitle).HasColumnName("topic_title").HasDefaultValue("");
+        e.Property(x => x.Due).HasColumnName("due");
+        e.Property(x => x.IntervalDays).HasColumnName("interval_days").HasDefaultValue(0);
+        e.Property(x => x.Ease).HasColumnName("ease").HasDefaultValue(EnglishSrsCard.DefaultEase);
+        e.Property(x => x.Reps).HasColumnName("reps").HasDefaultValue(0);
+        e.Property(x => x.Lapses).HasColumnName("lapses").HasDefaultValue(0);
+        e.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+        e.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("now()");
+
+        // Phép đọc chính: "hôm nay có thẻ nào tới hạn".
+        e.HasIndex(x => new { x.UserId, x.Due });
+    }
+}

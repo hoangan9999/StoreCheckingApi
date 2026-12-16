@@ -208,3 +208,23 @@ public sealed class EnglishTenseAnswerRepository(AppDbContext db) : IEnglishTens
     public void AddRange(IEnumerable<EnglishTenseAnswer> rows) =>
         db.EnglishTenseAnswers.AddRange(rows);
 }
+
+public sealed class EnglishSrsCardRepository(AppDbContext db) : IEnglishSrsCardRepository
+{
+    public async Task<IReadOnlyList<EnglishSrsCard>> AllAsync(CancellationToken ct = default) =>
+        await db.EnglishSrsCards.OrderBy(x => x.Due).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<EnglishSrsCard>> ByIdsAsync(
+        IReadOnlyCollection<string> cardIds, CancellationToken ct = default)
+    {
+        if (cardIds.Count == 0) return [];
+
+        return await db.EnglishSrsCards
+            .Where(x => cardIds.Contains(x.CardId))
+            .ToListAsync(ct);
+    }
+
+    public void AddRange(IEnumerable<EnglishSrsCard> rows) => db.EnglishSrsCards.AddRange(rows);
+
+    public void Remove(EnglishSrsCard row) => db.EnglishSrsCards.Remove(row);
+}
