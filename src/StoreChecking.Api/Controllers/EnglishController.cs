@@ -232,6 +232,23 @@ public sealed class EnglishController(
         [FromBody] SaveSrsCardsRequest body, CancellationToken ct) =>
         Ok(await english.SaveSrsCardsAsync(body, ct));
 
+    /// <summary>Bỏ hẳn một thẻ.</summary>
+    /// <remarks>
+    /// ⚠️ Thẻ không có thì KHÔNG phải lỗi: bấm "Bỏ thẻ" trên hai máy, hay bấm lại sau một
+    /// lần phản hồi mất trên đường về, đều là chuyện sẽ xảy ra — và ở cả hai thì kết quả
+    /// mong muốn đã đạt rồi.
+    /// ⚠️ Khoá thẻ là chính mặt trước đã chuẩn hoá, nên nó phải đi trong THÂN yêu cầu chứ
+    /// không nằm trên địa chỉ: một cụm từ có dấu gạch chéo hay dấu chấm hỏi sẽ không đi
+    /// qua nổi phần định tuyến, và nó hỏng im lặng với đúng mấy thẻ đó.
+    /// </remarks>
+    [HttpPost("srs-cards/delete")]
+    public async Task<IActionResult> DeleteSrsCard(
+        [FromBody] DeleteSrsCardRequest body, CancellationToken ct)
+    {
+        await english.DeleteSrsCardAsync(body.CardId ?? "", ct);
+        return NoContent();
+    }
+
     // ---------- Chấm bài bằng model chạy TẠI MÁY ----------
 
     /// <summary>Model tại máy có dùng được không, và là model nào.</summary>

@@ -206,3 +206,5 @@ public record SaveSrsCardsResult(
     int Dropped,
     int Stale,
     IReadOnlyList<SrsCardDto> Cards);
+
+public record DeleteSrsCardRequest(string? CardId);

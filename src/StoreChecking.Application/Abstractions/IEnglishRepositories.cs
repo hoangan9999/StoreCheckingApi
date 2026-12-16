@@ -171,6 +171,9 @@ public interface IEnglishSrsCardRepository
     Task<IReadOnlyList<EnglishSrsCard>> ByIdsAsync(
         IReadOnlyCollection<string> cardIds, CancellationToken ct = default);
 
+    /// <summary>One card by its id, or null.</summary>
+    Task<EnglishSrsCard?> ByIdAsync(string cardId, CancellationToken ct = default);
+
     void AddRange(IEnumerable<EnglishSrsCard> rows);
 
     void Remove(EnglishSrsCard row);

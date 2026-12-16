@@ -224,6 +224,9 @@ public sealed class EnglishSrsCardRepository(AppDbContext db) : IEnglishSrsCardR
             .ToListAsync(ct);
     }
 
+    public async Task<EnglishSrsCard?> ByIdAsync(string cardId, CancellationToken ct = default) =>
+        await db.EnglishSrsCards.FirstOrDefaultAsync(x => x.CardId == cardId, ct);
+
     public void AddRange(IEnumerable<EnglishSrsCard> rows) => db.EnglishSrsCards.AddRange(rows);
 
     public void Remove(EnglishSrsCard row) => db.EnglishSrsCards.Remove(row);

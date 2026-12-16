@@ -222,6 +222,46 @@ public sealed class EnglishSrsCardsContractTests(ApiFactory api)
         Assert.Single(res.GetProperty("cards").EnumerateArray());
     }
 
+    [Fact(DisplayName = "bỏ một thẻ thì nó đi hẳn")]
+    public async Task Delete()
+    {
+        var c = NewUser();
+        await Save(c, Card(), Card(id: "giu-lai", front: "giu lai"));
+        await c.PostJson("/api/english/srs-cards/delete", new { cardId = "hold its data directly" });
+
+        var ids = (await Read(c)).EnumerateArray()
+            .Select(x => x.GetProperty("cardId").GetString()).ToList();
+        Assert.Equal(["giu-lai"], ids);
+    }
+
+    [Fact(DisplayName = "⚠️ bỏ một thẻ không có KHÔNG phải lỗi")]
+    public async Task DeleteMissing()
+    {
+        // Bấm "Bỏ thẻ" trên hai máy, hay bấm lại sau một lần phản hồi mất trên đường về,
+        // đều là chuyện sẽ xảy ra — và ở cả hai thì kết quả mong muốn đã đạt rồi. Trả 404
+        // chỉ làm màn hình báo một lỗi không ai sửa được.
+        var c = NewUser();
+        var res = await c.PostJson("/api/english/srs-cards/delete", new { cardId = "chua-tung-co" });
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, res.StatusCode);
+
+        var res2 = await c.PostJson("/api/english/srs-cards/delete", new { cardId = "" });
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, res2.StatusCode);
+    }
+
+    [Fact(DisplayName = "⚠️ bỏ thẻ KHÔNG đụng tới thẻ cùng tên của người khác")]
+    public async Task DeleteIsPerUser()
+    {
+        var a = NewUser();
+        var b = NewUser();
+        await Save(a, Card());
+        await Save(b, Card());
+
+        await a.PostJson("/api/english/srs-cards/delete", new { cardId = "hold its data directly" });
+
+        Assert.Empty((await Read(a)).EnumerateArray());
+        Assert.Single((await Read(b)).EnumerateArray());
+    }
+
     [Fact(DisplayName = "danh sách trả về sắp theo NGÀY ĐẾN HẠN")]
     public async Task OrderedByDue()
     {

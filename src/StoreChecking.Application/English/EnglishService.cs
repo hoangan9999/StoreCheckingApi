@@ -894,6 +894,27 @@ public sealed class EnglishService(
         return new SaveSrsCardsResult(done, saved, dropped, stale, await GetSrsCardsAsync(ct));
     }
 
+    /// <summary>
+    /// Bỏ hẳn một thẻ.
+    /// </summary>
+    /// <remarks>
+    /// ⚠️ Thẻ không có thì <b>không phải lỗi</b>. Người học bấm "Bỏ thẻ" trên hai máy, hay
+    /// bấm lại sau một lần phản hồi mất trên đường về — cả hai đều là chuyện sẽ xảy ra, và
+    /// ở cả hai thì kết quả mong muốn đã đạt rồi. Trả 404 chỉ làm màn hình báo một lỗi
+    /// không ai sửa được.
+    /// </remarks>
+    public async Task DeleteSrsCardAsync(string cardId, CancellationToken ct = default)
+    {
+        var id = (cardId ?? "").Trim();
+        if (id.Length == 0) return;
+
+        var row = await srsCards.ByIdAsync(id, ct);
+        if (row is null) return;
+
+        srsCards.Remove(row);
+        await uow.SaveChangesAsync(ct);
+    }
+
     private static void Apply(EnglishSrsCard row, SaveSrsCard c, DateTimeOffset now)
     {
         row.Front = (c.Front ?? "").Trim();
