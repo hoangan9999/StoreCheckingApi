@@ -70,7 +70,7 @@ public class EnglishTenseAnswer : IOwnedByUser
     /// danh sách là ba chỗ để trôi, nhưng hai chỗ kia không gọi được vào đây: một là SQL,
     /// một là TypeScript. Có contract test đọc thẳng CHECK của database.
     /// </summary>
-    public static readonly string[] Parts = [Tense, "p1", "p2", "p34", "p5", "p6", "p7"];
+    public static readonly string[] Parts = [Tense, "p1", "p2", "p34", "p5", "p6", "p7", "dict"];
 
     public const string Choose = "choose";
     public const string Type = "type";

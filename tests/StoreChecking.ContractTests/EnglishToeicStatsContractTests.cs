@@ -107,7 +107,7 @@ public sealed class EnglishToeicStatsContractTests(ApiFactory api)
     public async Task Ca_sau_phan_TOEIC_deu_luu_va_doc_lai_duoc()
     {
         var c = NewUser();
-        string[] parts = ["p1", "p2", "p34", "p5", "p6", "p7"];
+        string[] parts = ["p1", "p2", "p34", "p5", "p6", "p7", "dict"];
 
         foreach (var p in parts)
             await Json.Ok(await Save(c, p, Answer(item: $"{p}-cau", group: $"{p}-nhom", ok: true)));
@@ -170,7 +170,7 @@ public sealed class EnglishToeicStatsContractTests(ApiFactory api)
             """);
 
         var def = Assert.Single(defs);
-        foreach (var p in new[] { "tense", "p1", "p2", "p34", "p5", "p6", "p7" })
+        foreach (var p in new[] { "tense", "p1", "p2", "p34", "p5", "p6", "p7", "dict" })
             Assert.Contains($"'{p}'", def);
     }
 }
